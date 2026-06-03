@@ -1,0 +1,1541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <title>F1 Car Engineering Simulator</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.145.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.145.0/examples/js/objects/Sky.js"></script>
+  <script src="tracks-data.js?v=11"></script>
+  <script src="simulation.js?v=11"></script>
+  <link rel="stylesheet" href="style.css?v=11" />
+
+</head>
+<body>
+  <!-- Header -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="logo">
+        <span class="logo-f1">F1</span>
+        <span class="logo-text">Car Engineering Simulator</span>
+      </div>
+      <div class="header-right">
+        <select id="trackSelect" class="track-select">
+          <option value="monza">Monza — Temple of Speed</option>
+          <option value="monaco">Monaco — Street Circuit</option>
+          <option value="silverstone">Silverstone — Home of British GP</option>
+          <option value="spa">Spa-Francorchamps — Eau Rouge</option>
+          <option value="suzuka">Suzuka — Figure of Eight</option>
+          <option value="singapore">Singapore — Night Race</option>
+          <option value="hungaroring">Hungaroring — Monaco of the East</option>
+          <option value="bahrain">Bahrain — Desert Circuit</option>
+        </select>
+        <button class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Switch light / dark mode">
+          <span class="tt-icon" id="themeIcon">☀️</span>
+          <span id="themeLabel">LIGHT</span>
+        </button>
+        <div class="session-badge">
+          <span class="session-dot"></span>
+          SETUP MODE
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Session state banner -->
+  <div class="session-banner" id="sessionBanner">
+    <!-- populated by updateSessionBanner() -->
+  </div>
+
+  <main class="main">
+    <!-- Left: Setup tabs -->
+    <aside class="sidebar">
+      <nav class="tabs">
+        <button class="tab active" data-tab="aero">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12 L12 4 L21 12"/><path d="M7 12 L12 8 L17 12"/></svg>
+          Aerodynamics
+        </button>
+        <button class="tab" data-tab="suspension">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M5 17V7l5-3 4 3 5-3v10"/></svg>
+          Suspension
+        </button>
+        <button class="tab" data-tab="tyres">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>
+          Tyres
+        </button>
+        <button class="tab" data-tab="engine">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="8" width="20" height="8" rx="1"/><path d="M6 8V6M10 8V5M14 8V6M18 8V5"/><path d="M2 12h2M20 12h2"/></svg>
+          Power Unit
+        </button>
+        <button class="tab" data-tab="brakes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+          Brakes
+        </button>
+        <button class="tab" data-tab="transmission">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="M7 12h5M14 12h3M12 8v3M12 15v-3"/></svg>
+          Transmission
+        </button>
+        <div class="tab-divider"></div>
+        <button class="tab tab-school" data-tab="f1school">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          F1 School 🎓
+        </button>
+      </nav>
+
+      <!-- Setup panels -->
+      <div class="panels">
+
+        <!-- AERODYNAMICS -->
+        <div class="panel active" id="panel-aero">
+          <h2 class="panel-title">Aerodynamics</h2>
+
+          <div class="section">
+            <h3 class="section-label">Front Wing</h3>
+            <div class="control-row">
+              <label>Angle of Attack<span class="unit">°</span></label>
+              <div class="slider-group">
+                <input type="range" min="1" max="12" value="7" id="frontWingAngle" class="slider" data-key="frontWingAngle" />
+                <span class="val" id="val-frontWingAngle">7</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Flap Trim<span class="unit">%</span></label>
+              <div class="slider-group">
+                <input type="range" min="0" max="100" value="50" id="frontFlap" class="slider" data-key="frontFlap" />
+                <span class="val" id="val-frontFlap">50</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Dive Plane Angle<span class="unit">°</span></label>
+              <div class="slider-group">
+                <input type="range" min="0" max="8" value="3" id="divePlane" class="slider" data-key="divePlane" />
+                <span class="val" id="val-divePlane">3</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">Rear Wing</h3>
+            <div class="control-row">
+              <label>Angle of Attack<span class="unit">°</span></label>
+              <div class="slider-group">
+                <input type="range" min="1" max="15" value="8" id="rearWingAngle" class="slider" data-key="rearWingAngle" />
+                <span class="val" id="val-rearWingAngle">8</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Beam Wing<span class="unit">°</span></label>
+              <div class="slider-group">
+                <input type="range" min="1" max="10" value="5" id="beamWing" class="slider" data-key="beamWing" />
+                <span class="val" id="val-beamWing">5</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">Underbody</h3>
+            <div class="control-row">
+              <label>Diffuser Angle<span class="unit">°</span></label>
+              <div class="slider-group">
+                <input type="range" min="10" max="30" value="18" id="diffuserAngle" class="slider" data-key="diffuserAngle" />
+                <span class="val" id="val-diffuserAngle">18</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Floor Rake<span class="unit">mm</span></label>
+              <div class="slider-group">
+                <input type="range" min="-5" max="20" value="8" id="floorRake" class="slider" data-key="floorRake" />
+                <span class="val" id="val-floorRake">8</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">DRS</h3>
+            <div class="toggle-row">
+              <label>DRS Enabled</label>
+              <label class="toggle">
+                <input type="checkbox" id="drsEnabled" checked data-key="drsEnabled" data-type="bool" />
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+            <div class="control-row">
+              <label>DRS Gap<span class="unit">mm</span></label>
+              <div class="slider-group">
+                <input type="range" min="50" max="120" value="85" id="drsGap" class="slider" data-key="drsGap" />
+                <span class="val" id="val-drsGap">85</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUSPENSION -->
+        <div class="panel" id="panel-suspension">
+          <h2 class="panel-title">Suspension</h2>
+
+          <div class="section">
+            <h3 class="section-label">Ride Height</h3>
+            <div class="control-row">
+              <label>Front Ride Height<span class="unit">mm</span></label>
+              <div class="slider-group">
+                <input type="range" min="20" max="80" value="35" id="frontRideHeight" class="slider" data-key="frontRideHeight" />
+                <span class="val" id="val-frontRideHeight">35</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Rear Ride Height<span class="unit">mm</span></label>
+              <div class="slider-group">
+                <input type="range" min="50" max="150" value="90" id="rearRideHeight" class="slider" data-key="rearRideHeight" />
+                <span class="val" id="val-rearRideHeight">90</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">Springs &amp; Dampers</h3>
+            <div class="control-row">
+              <label>Front Spring Rate<span class="unit">N/mm</span></label>
+              <div class="slider-group">
+                <input type="range" min="50" max="400" value="180" id="frontSpring" class="slider" data-key="frontSpring" />
+                <span class="val" id="val-frontSpring">180</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Rear Spring Rate<span class="unit">N/mm</span></label>
+              <div class="slider-group">
+                <input type="range" min="50" max="400" value="220" id="rearSpring" class="slider" data-key="rearSpring" />
+                <span class="val" id="val-rearSpring">220</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Front Damper (Slow)<span class="unit">Nm/s</span></label>
+              <div class="slider-group">
+                <input type="range" min="1" max="20" value="8" id="frontDamperSlow" class="slider" data-key="frontDamperSlow" />
+                <span class="val" id="val-frontDamperSlow">8</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Rear Damper (Slow)<span class="unit">Nm/s</span></label>
+              <div class="slider-group">
+                <input type="range" min="1" max="20" value="10" id="rearDamperSlow" class="slider" data-key="rearDamperSlow" />
+                <span class="val" id="val-rearDamperSlow">10</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Front Damper (Fast)<span class="unit">Nm/s</span></label>
+              <div class="slider-group">
+                <input type="range" min="1" max="20" value="5" id="frontDamperFast" class="slider" data-key="frontDamperFast" />
+                <span class="val" id="val-frontDamperFast">5</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Rear Damper (Fast)<span class="unit">Nm/s</span></label>
+              <div class="slider-group">
+                <input type="range" min="1" max="20" value="6" id="rearDamperFast" class="slider" data-key="rearDamperFast" />
+                <span class="val" id="val-rearDamperFast">6</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">Anti-Roll Bars</h3>
+            <div class="control-row">
+              <label>Front ARB Stiffness<span class="unit">%</span></label>
+              <div class="slider-group">
+                <input type="range" min="1" max="11" value="5" id="frontARB" class="slider" data-key="frontARB" />
+                <span class="val" id="val-frontARB">5</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Rear ARB Stiffness<span class="unit">%</span></label>
+              <div class="slider-group">
+                <input type="range" min="1" max="11" value="6" id="rearARB" class="slider" data-key="rearARB" />
+                <span class="val" id="val-rearARB">6</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">Geometry</h3>
+            <div class="control-row">
+              <label>Front Camber<span class="unit">°</span></label>
+              <div class="slider-group">
+                <input type="range" min="-40" max="-5" value="-25" step="1" id="frontCamber" class="slider" data-key="frontCamber" />
+                <span class="val" id="val-frontCamber">-25</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Rear Camber<span class="unit">°</span></label>
+              <div class="slider-group">
+                <input type="range" min="-40" max="-5" value="-15" step="1" id="rearCamber" class="slider" data-key="rearCamber" />
+                <span class="val" id="val-rearCamber">-15</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Front Toe<span class="unit">mm</span></label>
+              <div class="slider-group">
+                <input type="range" min="-3" max="3" value="-1" step="0.5" id="frontToe" class="slider" data-key="frontToe" />
+                <span class="val" id="val-frontToe">-1</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Rear Toe<span class="unit">mm</span></label>
+              <div class="slider-group">
+                <input type="range" min="-1" max="5" value="2" step="0.5" id="rearToe" class="slider" data-key="rearToe" />
+                <span class="val" id="val-rearToe">2</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TYRES -->
+        <div class="panel" id="panel-tyres">
+          <h2 class="panel-title">Tyres</h2>
+
+          <div class="section">
+            <h3 class="section-label">Compound Selection</h3>
+            <div class="compound-grid">
+              <button class="compound-btn" data-compound="C1" onclick="selectCompound(this)">
+                <span class="compound-dot hard"></span>
+                <span class="compound-name">C1</span>
+                <span class="compound-type">Hard</span>
+              </button>
+              <button class="compound-btn" data-compound="C2" onclick="selectCompound(this)">
+                <span class="compound-dot hard"></span>
+                <span class="compound-name">C2</span>
+                <span class="compound-type">Hard</span>
+              </button>
+              <button class="compound-btn" data-compound="C3" onclick="selectCompound(this)">
+                <span class="compound-dot medium"></span>
+                <span class="compound-name">C3</span>
+                <span class="compound-type">Medium</span>
+              </button>
+              <button class="compound-btn active" data-compound="C4" onclick="selectCompound(this)">
+                <span class="compound-dot medium"></span>
+                <span class="compound-name">C4</span>
+                <span class="compound-type">Medium</span>
+              </button>
+              <button class="compound-btn" data-compound="C5" onclick="selectCompound(this)">
+                <span class="compound-dot soft"></span>
+                <span class="compound-name">C5</span>
+                <span class="compound-type">Soft</span>
+              </button>
+              <button class="compound-btn" data-compound="Inter" onclick="selectCompound(this)">
+                <span class="compound-dot inter"></span>
+                <span class="compound-name">Inter</span>
+                <span class="compound-type">Intermediate</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">Tyre Pressures</h3>
+            <div class="control-row">
+              <label>Front Left<span class="unit">psi</span></label>
+              <div class="slider-group">
+                <input type="range" min="20" max="30" value="24" step="0.5" id="pressureFL" class="slider" data-key="pressureFL" />
+                <span class="val" id="val-pressureFL">24</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Front Right<span class="unit">psi</span></label>
+              <div class="slider-group">
+                <input type="range" min="20" max="30" value="24" step="0.5" id="pressureFR" class="slider" data-key="pressureFR" />
+                <span class="val" id="val-pressureFR">24</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Rear Left<span class="unit">psi</span></label>
+              <div class="slider-group">
+                <input type="range" min="18" max="28" value="22" step="0.5" id="pressureRL" class="slider" data-key="pressureRL" />
+                <span class="val" id="val-pressureRL">22</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Rear Right<span class="unit">psi</span></label>
+              <div class="slider-group">
+                <input type="range" min="18" max="28" value="22" step="0.5" id="pressureRR" class="slider" data-key="pressureRR" />
+                <span class="val" id="val-pressureRR">22</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">Tyre Temperatures (target)</h3>
+            <div class="control-row">
+              <label>Front Target<span class="unit">°C</span></label>
+              <div class="slider-group">
+                <input type="range" min="70" max="130" value="95" id="tempFront" class="slider" data-key="tempFront" />
+                <span class="val" id="val-tempFront">95</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Rear Target<span class="unit">°C</span></label>
+              <div class="slider-group">
+                <input type="range" min="70" max="140" value="100" id="tempRear" class="slider" data-key="tempRear" />
+                <span class="val" id="val-tempRear">100</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">Blanket Temperatures</h3>
+            <div class="control-row">
+              <label>Front Blanket<span class="unit">°C</span></label>
+              <div class="slider-group">
+                <input type="range" min="60" max="100" value="70" id="blanketFront" class="slider" data-key="blanketFront" />
+                <span class="val" id="val-blanketFront">70</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Rear Blanket<span class="unit">°C</span></label>
+              <div class="slider-group">
+                <input type="range" min="60" max="100" value="70" id="blanketRear" class="slider" data-key="blanketRear" />
+                <span class="val" id="val-blanketRear">70</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ENGINE / POWER UNIT -->
+        <div class="panel" id="panel-engine">
+          <h2 class="panel-title">Power Unit</h2>
+
+          <div class="section">
+            <h3 class="section-label">ICE Settings</h3>
+            <div class="control-row">
+              <label>Engine Mode</label>
+              <select class="select" id="engineMode" data-key="engineMode">
+                <option value="0">0 — Cooling</option>
+                <option value="1">1 — Standard</option>
+                <option value="2" selected>2 — Performance</option>
+                <option value="3">3 — Qualifying</option>
+                <option value="4">4 — Party Mode</option>
+                <option value="5">5 — Max Attack 🔥</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label>Fuel Load<span class="unit">kg</span></label>
+              <div class="slider-group">
+                <input type="range" min="1" max="110" value="70" id="fuelLoad" class="slider" data-key="fuelLoad" />
+                <span class="val" id="val-fuelLoad">70</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Fuel Mix<span class="unit">rich/lean</span></label>
+              <div class="slider-group">
+                <input type="range" min="1" max="6" value="3" id="fuelMix" class="slider" data-key="fuelMix" />
+                <span class="val" id="val-fuelMix">3</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">ERS (Energy Recovery System)</h3>
+            <div class="control-row">
+              <label>MGU-K Deploy Mode</label>
+              <select class="select" id="mgukMode" data-key="mgukMode">
+                <option value="auto" selected>Auto</option>
+                <option value="manual">Manual</option>
+                <option value="overtake">Overtake</option>
+                <option value="harvest">Harvest</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label>MGU-K Deploy<span class="unit">%</span></label>
+              <div class="slider-group">
+                <input type="range" min="0" max="100" value="75" id="mgukDeploy" class="slider" data-key="mgukDeploy" />
+                <span class="val" id="val-mgukDeploy">75</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>MGU-H Mode</label>
+              <select class="select" id="mguhMode" data-key="mguhMode">
+                <option value="harvest" selected>Harvest</option>
+                <option value="deploy">Deploy</option>
+                <option value="balanced">Balanced</option>
+              </select>
+            </div>
+            <div class="control-row">
+              <label>ERS Store Level<span class="unit">%</span></label>
+              <div class="slider-group">
+                <input type="range" min="0" max="100" value="80" id="ersStore" class="slider" data-key="ersStore" />
+                <span class="val" id="val-ersStore">80</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">Cooling</h3>
+            <div class="control-row">
+              <label>Water Radiator<span class="unit">%</span></label>
+              <div class="slider-group">
+                <input type="range" min="0" max="100" value="40" id="waterRad" class="slider" data-key="waterRad" />
+                <span class="val" id="val-waterRad">40</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Oil Radiator<span class="unit">%</span></label>
+              <div class="slider-group">
+                <input type="range" min="0" max="100" value="35" id="oilRad" class="slider" data-key="oilRad" />
+                <span class="val" id="val-oilRad">35</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- BRAKES -->
+        <div class="panel" id="panel-brakes">
+          <h2 class="panel-title">Brakes</h2>
+
+          <div class="section">
+            <h3 class="section-label">Balance</h3>
+            <div class="control-row">
+              <label>Brake Bias<span class="unit">% front</span></label>
+              <div class="slider-group">
+                <input type="range" min="45" max="70" value="57" step="0.1" id="brakeBias" class="slider" data-key="brakeBias" />
+                <span class="val" id="val-brakeBias">57</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Brake Migration<span class="unit">%</span></label>
+              <div class="slider-group">
+                <input type="range" min="-5" max="5" value="0" step="0.5" id="brakeMigration" class="slider" data-key="brakeMigration" />
+                <span class="val" id="val-brakeMigration">0</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">Brake Ducts</h3>
+            <div class="control-row">
+              <label>Front Duct Opening<span class="unit">%</span></label>
+              <div class="slider-group">
+                <input type="range" min="0" max="100" value="40" id="frontDuct" class="slider" data-key="frontDuct" />
+                <span class="val" id="val-frontDuct">40</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Rear Duct Opening<span class="unit">%</span></label>
+              <div class="slider-group">
+                <input type="range" min="0" max="100" value="30" id="rearDuct" class="slider" data-key="rearDuct" />
+                <span class="val" id="val-rearDuct">30</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">ABS &amp; Ramp</h3>
+            <div class="control-row">
+              <label>ABS Level</label>
+              <div class="slider-group">
+                <input type="range" min="1" max="10" value="3" id="absLevel" class="slider" data-key="absLevel" />
+                <span class="val" id="val-absLevel">3</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Brake Ramp<span class="unit">%</span></label>
+              <div class="slider-group">
+                <input type="range" min="10" max="100" value="60" id="brakeRamp" class="slider" data-key="brakeRamp" />
+                <span class="val" id="val-brakeRamp">60</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">Temperatures</h3>
+            <div class="control-row">
+              <label>Front Brake Temp<span class="unit">°C</span></label>
+              <div class="slider-group">
+                <input type="range" min="300" max="900" value="550" id="brakeTempFront" class="slider" data-key="brakeTempFront" />
+                <span class="val" id="val-brakeTempFront">550</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Rear Brake Temp<span class="unit">°C</span></label>
+              <div class="slider-group">
+                <input type="range" min="300" max="900" value="500" id="brakeTempRear" class="slider" data-key="brakeTempRear" />
+                <span class="val" id="val-brakeTempRear">500</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TRANSMISSION -->
+        <div class="panel" id="panel-transmission">
+          <h2 class="panel-title">Transmission</h2>
+
+          <div class="section">
+            <h3 class="section-label">Differential</h3>
+            <div class="control-row">
+              <label>On-throttle Diff<span class="unit">%</span></label>
+              <div class="slider-group">
+                <input type="range" min="50" max="100" value="80" id="diffOnThrottle" class="slider" data-key="diffOnThrottle" />
+                <span class="val" id="val-diffOnThrottle">80</span>
+              </div>
+            </div>
+            <div class="control-row">
+              <label>Off-throttle Diff<span class="unit">%</span></label>
+              <div class="slider-group">
+                <input type="range" min="50" max="100" value="60" id="diffOffThrottle" class="slider" data-key="diffOffThrottle" />
+                <span class="val" id="val-diffOffThrottle">60</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section">
+            <h3 class="section-label">Gear Ratios</h3>
+            <div class="gear-ratios" id="gearRatios">
+              <!-- Generated by JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- F1 SCHOOL -->
+        <div class="panel" id="panel-f1school">
+          <h2 class="panel-title school-title">🎓 F1 School</h2>
+          <p class="school-intro">Click any part of the car to learn how it works!</p>
+          <div id="f1SchoolContent"></div>
+        </div>
+
+      </div><!-- /panels -->
+
+      <!-- Action buttons -->
+      <div class="sidebar-actions">
+        <button class="btn-secondary" onclick="resetSetup()">Reset</button>
+        <button class="btn-secondary" onclick="loadPreset()">Load Preset</button>
+        <button class="btn-primary" onclick="runSimulation()">Run Simulation</button>
+      </div>
+    </aside>
+
+    <!-- Right: Telemetry & results -->
+    <section class="content">
+      <!-- Content view tabs -->
+      <div class="content-tabs">
+        <button class="content-tab" data-view="garage">🔧 Garage</button>
+        <button class="content-tab active" data-view="setup">📊 Setup &amp; Telemetry</button>
+        <button class="content-tab" data-view="track">🗺️ Track Map</button>
+        <button class="content-tab" data-view="lapsim">🏁 Lap Simulation</button>
+        <button class="content-tab" data-view="drivermode">🏎️ Driver Mode</button>
+        <button class="content-tab" data-view="strategy">🏆 Strategy</button>
+        <button class="content-tab" data-view="academy">🎓 Academy</button>
+        <button class="content-tab" data-view="credits" onclick="startCredits()">🎬 Credits</button>
+      </div>
+
+      <!-- TRACK MAP VIEW -->
+      <div class="content-view" id="view-track" style="display:none">
+        <div class="track-layout">
+          <div class="track-canvas-wrap">
+            <canvas id="trackCanvas" width="640" height="400"></canvas>
+          </div>
+          <div id="trackInfoPanel" class="track-info-panel"></div>
+        </div>
+        <div class="corner-table-wrap">
+          <h3 class="chart-title">Corner Guide</h3>
+          <div id="cornerTable" class="corner-table"></div>
+        </div>
+      </div>
+
+      <!-- LAP SIMULATION VIEW -->
+      <div class="content-view" id="view-lapsim" style="display:none">
+
+        <!-- Top: driver selector + qualifying timer -->
+        <div class="sim-top-row">
+
+          <!-- Driver card selector -->
+          <div class="driver-selector-wrap">
+            <div class="sim-section-label">CHOOSE YOUR DRIVER</div>
+            <div class="driver-grid-mini" id="driverGrid"></div>
+          </div>
+
+          <!-- Qualifying lap display -->
+          <div class="quali-display">
+            <div class="sim-section-label">QUALIFYING LAP</div>
+            <div class="quali-inner">
+              <div class="sector-row">
+                <div class="sector-box" id="sbox-s1">
+                  <span class="sbox-label">SECTOR 1</span>
+                  <span class="sbox-time" id="stime-s1">--:--.---</span>
+                  <span class="sbox-delta" id="sdelta-s1"></span>
+                </div>
+                <div class="sector-box" id="sbox-s2">
+                  <span class="sbox-label">SECTOR 2</span>
+                  <span class="sbox-time" id="stime-s2">--:--.---</span>
+                  <span class="sbox-delta" id="sdelta-s2"></span>
+                </div>
+                <div class="sector-box" id="sbox-s3">
+                  <span class="sbox-label">SECTOR 3</span>
+                  <span class="sbox-time" id="stime-s3">--:--.---</span>
+                  <span class="sbox-delta" id="sdelta-s3"></span>
+                </div>
+              </div>
+              <div class="lap-display-row">
+                <div class="lap-clock" id="lapClock">P --</div>
+                <div class="lap-time-big" id="lapTimeBig">--:---.---</div>
+                <div class="lap-delta-vs-pole" id="lapDeltaPole">vs POLE</div>
+              </div>
+              <div class="sim-lap-info" id="simLapInfo">
+                <span>🏎️ Track: <strong id="simTrackName">Monza</strong></span>
+                <span>🏁 Lap Record: <strong id="simLapRec">—</strong></span>
+                <span>💜 Pole: <strong id="simPole">—</strong></span>
+              </div>
+              <button class="btn-simulate" id="btnSimulateLap" onclick="startLapSimulation()">
+                <span id="simBtnText">▶ SIMULATE QUALIFYING LAP</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Team Radio -->
+        <div class="radio-panel" id="radioPanel">
+          <div class="radio-header">
+            <span class="radio-icon">📻</span>
+            <span class="radio-label">TEAM RADIO</span>
+            <span class="radio-live" id="radioLive"></span>
+          </div>
+          <div class="radio-messages" id="radioMessages">
+            <div class="radio-msg idle">Simulate a lap to hear from your engineer...</div>
+          </div>
+        </div>
+
+        <!-- Grid comparison timing tower -->
+        <div class="timing-tower-wrap">
+          <div class="sim-section-label">QUALIFYING ORDER — YOUR LAP VS THE 2024 GRID</div>
+          <div class="timing-tower" id="timingTower">
+            <div class="tower-idle">Run a lap simulation to see where you stack up against the 2024 grid!</div>
+          </div>
+        </div>
+
+        <!-- Stint simulation -->
+        <div class="stint-wrap">
+          <div class="stint-header-row">
+            <div class="sim-section-label">RACE STINT SIMULATION</div>
+            <div class="stint-controls">
+              <label class="stint-lbl">Compound</label>
+              <select id="stintCompound" class="select" style="width:120px">
+                <option value="C3">C3 — Hard</option>
+                <option value="C4" selected>C4 — Medium</option>
+                <option value="C5">C5 — Soft</option>
+                <option value="C1">C1 — Very Hard</option>
+                <option value="C2">C2 — Hard</option>
+                <option value="Inter">Inter</option>
+              </select>
+              <label class="stint-lbl">Stint laps</label>
+              <input type="number" id="stintLaps" value="30" min="5" max="50" class="stint-input" />
+              <label class="stint-lbl">Start fuel (kg)</label>
+              <input type="number" id="stintFuel" value="70" min="10" max="110" class="stint-input" />
+              <button class="btn-primary" style="padding:7px 16px;font-size:11px" onclick="runStintSim()">Run Stint</button>
+            </div>
+          </div>
+          <div class="stint-charts-row">
+            <div class="chart-card" style="flex:2">
+              <h3 class="chart-title">Lap Time Evolution</h3>
+              <canvas id="stintLapChart"></canvas>
+            </div>
+            <div class="chart-card" style="flex:1">
+              <h3 class="chart-title">Tyre Grip &amp; Fuel</h3>
+              <canvas id="stintGripChart"></canvas>
+            </div>
+          </div>
+          <div class="pit-window-info" id="pitWindowInfo"></div>
+        </div>
+
+      </div><!-- /view-lapsim -->
+
+      <!-- SETUP VIEW -->
+      <div class="content-view" id="view-setup">
+      <!-- Setup summary cards -->
+      <div class="summary-cards">
+        <div class="card">
+          <div class="card-label">Downforce</div>
+          <div class="card-value" id="card-downforce">High</div>
+          <div class="card-bar"><div class="card-bar-fill" id="bar-downforce" style="width:72%"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-label">Drag</div>
+          <div class="card-value" id="card-drag">Medium</div>
+          <div class="card-bar"><div class="card-bar-fill drag" id="bar-drag" style="width:55%"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-label">Balance</div>
+          <div class="card-value" id="card-balance">Neutral</div>
+          <div class="card-bar"><div class="card-bar-fill balance" id="bar-balance" style="width:50%"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-label">Est. Lap Time</div>
+          <div class="card-value laptime" id="card-laptime">1:23.456</div>
+          <div class="card-sub" id="card-laptime-delta">— vs baseline</div>
+        </div>
+        <div class="card">
+          <div class="card-label">Top Speed</div>
+          <div class="card-value" id="card-topspeed">321 km/h</div>
+          <div class="card-sub" id="card-topspeed-delta">— vs baseline</div>
+        </div>
+        <div class="card">
+          <div class="card-label">Tyre Life</div>
+          <div class="card-value" id="card-tyrelife">22 laps</div>
+          <div class="card-bar"><div class="card-bar-fill tyre" id="bar-tyre" style="width:60%"></div></div>
+        </div>
+      </div>
+
+      <!-- Charts row -->
+      <div class="charts-row">
+        <div class="chart-card">
+          <h3 class="chart-title">Speed Trace (estimated)</h3>
+          <canvas id="speedChart"></canvas>
+        </div>
+        <div class="chart-card">
+          <h3 class="chart-title">Aerodynamic Balance</h3>
+          <canvas id="aeroChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Balance radar + tyre wear -->
+      <div class="charts-row">
+        <div class="chart-card">
+          <h3 class="chart-title">Car Balance Radar</h3>
+          <canvas id="radarChart"></canvas>
+        </div>
+        <div class="chart-card">
+          <h3 class="chart-title">Tyre Wear Projection</h3>
+          <canvas id="tyreChart"></canvas>
+        </div>
+      </div>
+
+      <!-- Simulation log -->
+      <div class="sim-log-card">
+        <h3 class="chart-title">Setup Analysis &amp; Engineer Notes</h3>
+        <div class="sim-log" id="simLog">
+          <div class="log-line info">&#9432; Adjust setup parameters and click <strong>Run Simulation</strong> to see analysis.</div>
+        </div>
+      </div>
+
+      </div><!-- /view-setup -->
+
+      <!-- DRIVER MODE VIEW -->
+      <div class="content-view" id="view-drivermode" style="display:none">
+        <div class="dm-wrapper">
+
+          <!-- Canvas + HUD overlay -->
+          <div class="dm-canvas-wrap">
+            <canvas id="dmCanvas" width="640" height="440"></canvas>
+            <canvas id="dmMiniMap" class="dm-minimap-canvas" width="130" height="85"></canvas>
+            <canvas id="dmHUDOverlay" width="640" height="440" style="display:none;position:absolute;top:0;left:0;pointer-events:none;"></canvas>
+
+            <!-- T3.2: Overtake notification banner -->
+            <div class="dm-overtake" id="dmOvertake">OVERTAKE!</div>
+
+            <!-- F1 Race-start countdown (5 lights + GO!) -->
+            <div class="dm-countdown" id="dmCountdown" style="display:none">
+              <div class="dm-light-bar">
+                <div class="dm-light" id="dmLight1"></div>
+                <div class="dm-light" id="dmLight2"></div>
+                <div class="dm-light" id="dmLight3"></div>
+                <div class="dm-light" id="dmLight4"></div>
+                <div class="dm-light" id="dmLight5"></div>
+              </div>
+              <div class="dm-go-text" id="dmGoText" style="display:none">GO!</div>
+            </div>
+
+            <!-- Real Racing 3-style POSITION + SPEED HUD -->
+            <div class="dm-rr3-position" id="dmPosition"><b>1</b><span>st / 10</span></div>
+            <div class="dm-rr3-speed" id="dmSpeedBig"><b>0</b><span>MPH</span></div>
+
+            <!-- Practice-mode track instruction -->
+            <div class="dm-track-instruction" id="dmTrackInstruction" style="display:none">
+              <span class="dm-instr-icon">→</span>
+              <span class="dm-instr-text">STRAIGHT</span>
+            </div>
+
+            <!-- Fullscreen toggle (top-right) -->
+            <button class="dm-fs-btn" id="dmFsBtn" onclick="dmToggleFullscreen()" title="Fullscreen">⛶</button>
+            <button class="dm-fs-close" id="dmFsClose" onclick="dmToggleFullscreen()" title="Exit fullscreen">✕</button>
+
+            <!-- On-screen keyboard / controller HUD (bottom-right) -->
+            <div class="dm-key-hud" id="dmKeyHUD">
+              <div class="dm-key-block">
+                <div class="dm-key-row">
+                  <div class="dm-key" data-key="up"><span>↑</span><b>W</b></div>
+                </div>
+                <div class="dm-key-row">
+                  <div class="dm-key" data-key="left"><span>←</span><b>A</b></div>
+                  <div class="dm-key" data-key="down"><span>↓</span><b>S</b></div>
+                  <div class="dm-key" data-key="right"><span>→</span><b>D</b></div>
+                </div>
+                <div class="dm-key-row dm-key-row-narrow">
+                  <div class="dm-key dm-key-wide" data-key="space">SPACE<b>DRS</b></div>
+                  <div class="dm-key dm-key-thin" data-key="r"><b>R</b><span>RST</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Top HUD bar -->
+            <div class="dm-hud-top">
+              <div class="dm-lap-counter" id="dmLapCounter">OUT LAP</div>
+              <div class="dm-sectors">
+                <div class="dm-sector-item"><span class="dm-s-label">S1</span><span class="dm-s-time" id="dmS1">--.---</span></div>
+                <div class="dm-sector-item"><span class="dm-s-label">S2</span><span class="dm-s-time" id="dmS2">--.---</span></div>
+                <div class="dm-sector-item"><span class="dm-s-label">S3</span><span class="dm-s-time" id="dmS3">--.---</span></div>
+              </div>
+              <div class="dm-lap-time-display" id="dmLapTime">0:00.000</div>
+            </div>
+
+            <!-- Left HUD: speed + gear + RPM -->
+            <div class="dm-hud-left">
+              <div class="dm-speed-big" id="dmSpeed">0</div>
+              <div class="dm-speed-unit">km/h</div>
+              <div class="dm-gear-box"><span class="dm-gear-label">GEAR</span><span class="dm-gear-num" id="dmGear">1</span></div>
+              <div class="dm-rpm" id="dmRPM">6,000 RPM</div>
+            </div>
+
+            <!-- Right HUD: inputs, tyre, fuel, DRS, best lap -->
+            <div class="dm-hud-right">
+              <div class="dm-drs-badge" id="dmDRS">DRS</div>
+              <div class="dm-pedals">
+                <div class="dm-pedal-item">
+                  <span class="dm-pedal-lbl">THR</span>
+                  <div class="dm-pedal-track"><div class="dm-pedal-fill green" id="dmThrottle" style="width:0%"></div></div>
+                </div>
+                <div class="dm-pedal-item">
+                  <span class="dm-pedal-lbl">BRK</span>
+                  <div class="dm-pedal-track"><div class="dm-pedal-fill red" id="dmBrake" style="width:0%"></div></div>
+                </div>
+              </div>
+              <div class="dm-stat"><span class="dm-stat-lbl">TYRE</span><span class="dm-stat-val" id="dmTyre">100%</span></div>
+              <div class="dm-bar-track"><div class="dm-bar-fill" id="dmTyreBar" style="width:100%;background:var(--green)"></div></div>
+              <div class="dm-stat"><span class="dm-stat-lbl">FUEL</span><span class="dm-stat-val" id="dmFuel">70.0 kg</span></div>
+              <div class="dm-stat best"><span class="dm-stat-lbl">BEST</span><span class="dm-stat-val gold" id="dmBestLap">--:--.---</span></div>
+            </div>
+          </div>
+
+          <!-- Lap result panel -->
+          <div class="dm-result-panel" id="dmSimResult"></div>
+
+          <!-- Controls legend -->
+          <div class="dm-controls-legend">
+            <button id="btnSpeedMode" class="dm-cockpit-btn" onclick="dmToggleSpeedMode()" style="background:#cc0000;font-weight:700;">🏎️ RACE MODE</button>
+            <button id="btnCockpit"   class="dm-cockpit-btn" onclick="dmToggleCockpit()">🪟 COCKPIT</button>
+            <button class="dm-mode-btn" id="dmModeBtn" onclick="dmToggleRaceMode()">🏁 SPRINT RACE</button>
+            <button class="dm-restart-btn" onclick="dmRestartRace()">🔄 RESTART</button>
+            <span>↑ W — Throttle</span>
+            <span>↓ S — Brake</span>
+            <span>← → A D — Steer</span>
+            <span>SPACE — DRS</span>
+            <span>R — Reset &nbsp; C — Cockpit</span>
+            <span>⛶ — Fullscreen</span>
+          </div>
+        </div>
+      </div><!-- /view-drivermode -->
+
+      <!-- ── GARAGE MODE ─────────────────────────────────────────────────── -->
+      <div class="content-view" id="view-garage" style="display:none">
+        <div class="garage-wrap">
+
+          <!-- Left: Driver selector + car canvas -->
+          <div class="garage-left">
+            <div class="garage-section-title">🏎️ YOUR CAR</div>
+
+            <!-- Driver picker -->
+            <div class="garage-driver-row">
+              <label class="garage-label">DRIVER</label>
+              <select id="garageDriverSelect" class="garage-driver-select" onchange="garageSelectDriver(this.value)">
+              </select>
+            </div>
+
+            <!-- 3D Car visualisation -->
+            <div class="garage-canvas-wrap">
+              <div id="garage3DContainer"></div>
+            </div>
+
+            <!-- Live setup scores -->
+            <div class="garage-specs" id="garageSpecs">
+              <div class="gs-item"><span class="gs-label">DOWNFORCE</span><div class="gs-bar-track"><div class="gs-bar" id="gsDF" style="width:50%"></div></div></div>
+              <div class="gs-item"><span class="gs-label">DRAG</span><div class="gs-bar-track"><div class="gs-bar drag" id="gsDrag" style="width:50%"></div></div></div>
+              <div class="gs-item"><span class="gs-label">BALANCE</span><div class="gs-bar-track"><div class="gs-bar balance" id="gsBalance" style="width:50%"></div></div></div>
+              <div class="gs-item"><span class="gs-label">MECH GRIP</span><div class="gs-bar-track"><div class="gs-bar grip" id="gsMech" style="width:80%"></div></div></div>
+              <div class="gs-item"><span class="gs-label">ENGINE</span><div class="gs-bar-track"><div class="gs-bar power" id="gsPower" style="width:60%"></div></div></div>
+            </div>
+          </div>
+
+          <!-- Right: AI Car Design chat -->
+          <div class="garage-right">
+            <div class="garage-section-title">🤖 AI CAR DESIGN</div>
+            <p class="garage-hint">Tell me what kind of car you want to build — I'll ask questions and set it up for you!</p>
+
+            <div class="garage-chat" id="garageChat">
+              <div class="gc-msg gc-ai">
+                <span class="gc-avatar">🤖</span>
+                <div class="gc-bubble">Hey! I'm your F1 engineer. Tell me what kind of car you want — fast on straights, great in corners, or something specific like <em>"low drag for Monza"</em>? I'll tune the setup!</div>
+              </div>
+            </div>
+
+            <div class="garage-chat-input">
+              <input id="garageChatInput" type="text" placeholder="e.g. I want maximum downforce for Monaco…" autocomplete="off" onkeydown="if(event.key==='Enter') garageSendChat()" />
+              <button class="gc-send-btn" onclick="garageSendChat()">Send ✈️</button>
+            </div>
+          </div>
+
+        </div>
+      </div><!-- /view-garage -->
+
+      <!-- ── STRATEGY VIEW ─────────────────────────────────────────────────── -->
+      <div class="content-view" id="view-strategy" style="display:none">
+        <div class="strat-outer">
+
+          <!-- Header -->
+          <div class="strat-header">
+            <div class="strat-title-row">
+              <h2 class="strat-main-title">🏆 Race Strategy Simulator</h2>
+              <div class="strat-track-badge" id="stratTrackInfo">Monza — 53 Laps</div>
+            </div>
+            <div class="strat-preset-row">
+              <span class="strat-preset-lbl">QUICK LOAD:</span>
+              <button class="strat-preset-btn" onclick="loadStratPreset('1-Stop')">📍 1-Stop</button>
+              <button class="strat-preset-btn" onclick="loadStratPreset('2-Stop')">📍📍 2-Stop</button>
+              <button class="strat-preset-btn strat-preset-agg" onclick="loadStratPreset('Aggressive')">⚡ Aggressive</button>
+              <div class="strat-divider-v"></div>
+              <button class="strat-compare-btn" onclick="runStrategyComparison()">📊 Compare All</button>
+            </div>
+          </div>
+
+          <!-- Editor + Undercut row -->
+          <div class="strat-editor-undercut-row">
+
+            <!-- Stint planner -->
+            <div class="strat-editor-card">
+              <div class="strat-card-hdr">STINT PLANNER</div>
+              <div class="strat-stint-list" id="stratStintList">
+                <!-- Rows injected by JS -->
+              </div>
+              <div class="strat-stint-footer">
+                <button class="strat-add-btn" id="stratAddStintBtn" onclick="addStint()">+ Add Stint</button>
+                <span class="strat-total-laps" id="stratTotalLaps">— / — laps</span>
+                <button class="btn-primary strat-run-btn" onclick="runCurrentStrategy()">▶ Run</button>
+              </div>
+            </div>
+
+            <!-- Undercut calculator -->
+            <div class="strat-undercut-card">
+              <div class="strat-card-hdr">UNDERCUT CALCULATOR</div>
+              <div class="strat-uc-form">
+                <div class="strat-uc-row">
+                  <label>Gap to rival</label>
+                  <input type="number" id="undercutGap" value="2.5" step="0.5" min="-20" max="40" />
+                  <span class="uc-unit">sec</span>
+                </div>
+                <div class="strat-uc-row">
+                  <label>We pit on lap</label>
+                  <input type="number" id="undercutPitLap" value="20" min="1" max="78" />
+                </div>
+                <div class="strat-uc-row">
+                  <label>Rival pits on lap</label>
+                  <input type="number" id="undercutRivalPitLap" value="28" min="1" max="78" />
+                </div>
+                <div class="strat-uc-row">
+                  <label>Our fresh tyre</label>
+                  <select id="undercutOurComp">
+                    <option value="C4">C4 Medium</option>
+                    <option value="C3">C3 Medium</option>
+                    <option value="C5">C5 Soft</option>
+                    <option value="C2">C2 Hard</option>
+                    <option value="C1">C1 Hard</option>
+                    <option value="Inter">Inter</option>
+                  </select>
+                </div>
+                <div class="strat-uc-row">
+                  <label>Rival's worn tyre</label>
+                  <select id="undercutRivalComp">
+                    <option value="C4">C4 Medium</option>
+                    <option value="C3">C3 Medium</option>
+                    <option value="C5">C5 Soft</option>
+                    <option value="C2">C2 Hard</option>
+                    <option value="C1">C1 Hard</option>
+                    <option value="Inter">Inter</option>
+                  </select>
+                </div>
+                <button class="strat-uc-btn" onclick="calcUndercut()">⚡ Calculate</button>
+              </div>
+              <div class="strat-uc-result" id="undercutResult">
+                <div class="uc-idle">Enter gap &amp; compounds above to calculate undercut / overcut window.</div>
+              </div>
+            </div>
+
+          </div><!-- /editor-undercut-row -->
+
+          <!-- Race timeline -->
+          <div class="strat-timeline-card">
+            <div class="strat-card-hdr">RACE STRATEGY TIMELINE
+              <span class="strat-hdr-hint">cliff zone = red hatch · warm-up = white shimmer · pit = dashed</span>
+            </div>
+            <div class="strat-timeline-wrap">
+              <canvas id="stratTimeline" width="900" height="118"></canvas>
+            </div>
+          </div>
+
+          <!-- Lap time chart -->
+          <div class="strat-chart-card">
+            <div class="strat-card-hdr">LAP TIME EVOLUTION
+              <span class="strat-hdr-hint">▲ = pit stop event</span>
+            </div>
+            <div class="strat-chart-inner">
+              <canvas id="stratLapChart"></canvas>
+            </div>
+          </div>
+
+          <!-- Strategy comparison cards -->
+          <div class="strat-cards-row" id="stratCards"></div>
+
+        </div>
+      </div><!-- /view-strategy -->
+
+      <!-- ── F1 ACADEMY VIEW ─────────────────────────────────────────────── -->
+      <div class="content-view" id="view-academy" style="display:none">
+        <div class="academy-outer">
+          <div class="academy-hero">
+            <div class="academy-hero-left">
+              <div class="academy-eyebrow">ENGINEERING EXCELLENCE</div>
+              <h1 class="academy-title">F1 Engineering Academy</h1>
+              <p class="academy-sub">Click any concept to master the science — then tune it in your setup</p>
+            </div>
+            <div class="academy-hero-stats">
+              <div class="ah-stat"><span class="ah-val">1000+</span><span class="ah-lbl">Horsepower</span></div>
+              <div class="ah-stat"><span class="ah-val">~3.5g</span><span class="ah-lbl">G-Force</span></div>
+              <div class="ah-stat"><span class="ah-val">1,800+</span><span class="ah-lbl">Parts</span></div>
+              <div class="ah-stat"><span class="ah-val">&lt;2s</span><span class="ah-lbl">Pit Stop</span></div>
+            </div>
+          </div>
+          <div class="academy-filters" id="academyFilters">
+            <button class="af-btn active" data-filter="all" onclick="filterAcademy('all',this)">All Systems</button>
+            <button class="af-btn" data-filter="aero" onclick="filterAcademy('aero',this)">🌬️ Aerodynamics</button>
+            <button class="af-btn" data-filter="mech" onclick="filterAcademy('mech',this)">⚙️ Mechanical</button>
+            <button class="af-btn" data-filter="power" onclick="filterAcademy('power',this)">⚡ Power Unit</button>
+            <button class="af-btn" data-filter="strategy" onclick="filterAcademy('strategy',this)">🏆 Strategy</button>
+          </div>
+          <div class="academy-grid" id="academyGrid"></div>
+          <div class="academy-detail-panel" id="academyDetail" style="display:none"></div>
+        </div>
+      </div>
+
+      <!-- ── CREDITS VIEW ──────────────────────────────────────────────────── -->
+      <div class="content-view" id="view-credits" style="display:none">
+        <div class="credits-outer" id="creditsOuter">
+
+          <!-- fireworks canvas — sits behind everything -->
+          <canvas id="creditsCanvas" class="credits-canvas"></canvas>
+
+          <!-- cinematic fade edges -->
+          <div class="credits-fade-top"></div>
+          <div class="credits-fade-bot"></div>
+
+          <!-- replay button -->
+          <button class="credits-replay" id="creditsReplay" onclick="startCredits()">
+            🔁 Watch Again
+          </button>
+
+          <!-- scrolling reel — CSS animation kicks in the moment display:none → block -->
+          <div class="credits-scroll" id="creditsScroll">
+
+            <!-- ── INTRO ── -->
+            <div class="cr-flag-banner">🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁</div>
+            <div class="cr-title-main">F1 CHAMPIONSHIP<br>SIMULATOR</div>
+            <div class="cr-title-sub">A RIDDHISH DOGRA PRODUCTION</div>
+            <div class="cr-flag-banner">🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁</div>
+
+            <!-- ── STARTING GRID ── -->
+            <div class="cr-section-divider">
+              <span class="cr-divider-icon">🚦</span>
+              <span class="cr-divider-text">LIGHTS OUT — THE STARTING GRID</span>
+              <span class="cr-divider-icon">🚦</span>
+            </div>
+
+            <div class="cr-block cr-hero">
+              <div class="cr-role">RACE DIRECTOR &amp; PRINCIPAL DRIVER</div>
+              <div class="cr-name gold">Riddhish Dogra</div>
+              <div class="cr-note">The one who dreamed it, built it, and drives it flat out</div>
+            </div>
+
+            <div class="cr-block">
+              <div class="cr-role">CHIEF STRATEGY OFFICER</div>
+              <div class="cr-name">Astha Sharma</div>
+              <div class="cr-note">Calling the perfect undercut since day one</div>
+            </div>
+
+            <!-- ── PIT WALL ── -->
+            <div class="cr-section-divider">
+              <span class="cr-divider-icon">🔧</span>
+              <span class="cr-divider-text">THE PIT WALL</span>
+              <span class="cr-divider-icon">🔧</span>
+            </div>
+
+            <div class="cr-block">
+              <div class="cr-role">HEAD OF VEHICLE DYNAMICS &amp; FELLOW SPEED ADDICT</div>
+              <div class="cr-name">Dad</div>
+              <div class="cr-note">Puts the "race" in everyday commute &amp; made the<br>terrible mistake of showing Riddhish F1</div>
+            </div>
+
+            <!-- ── FUEL THAT POWERED THIS ── -->
+            <div class="cr-section-divider">
+              <span class="cr-divider-icon">⛽</span>
+              <span class="cr-divider-text">THE FUEL THAT POWERED THIS</span>
+              <span class="cr-divider-icon">⛽</span>
+            </div>
+
+            <div class="cr-block">
+              <div class="cr-role">CHIEF CINEMATIC INSPIRATION OFFICER</div>
+              <div class="cr-name silver">F1 — The Movie (2025)</div>
+              <div class="cr-note">For making us believe anyone can outrun the grid</div>
+            </div>
+
+            <div class="cr-block">
+              <div class="cr-role">OFFICIAL BINGE-WATCH TECHNICAL CONSULTANT</div>
+              <div class="cr-name silver">Drive to Survive</div>
+              <div class="cr-note">Netflix · All 6 Seasons · Watched back-to-back<br>in record time. Multiple times.</div>
+            </div>
+
+            <!-- ── TECHNICAL PARTNERS ── -->
+            <div class="cr-section-divider">
+              <span class="cr-divider-icon">🏛️</span>
+              <span class="cr-divider-text">OFFICIAL RACING ACADEMY</span>
+              <span class="cr-divider-icon">🏛️</span>
+            </div>
+
+            <div class="cr-block cr-academy">
+              <div class="cr-role">WHERE CHAMPIONS ARE FORGED</div>
+              <div class="cr-name gold">The Hyderabad Public School</div>
+              <div class="cr-name-sub">Begumpet, Hyderabad</div>
+              <div class="cr-note">Producing future engineers &amp; race directors since 1923</div>
+            </div>
+
+            <!-- ── LEGAL / FUN FOOTER ── -->
+            <div class="cr-section-divider">
+              <span class="cr-divider-icon">📋</span>
+              <span class="cr-divider-text">FIA STEWARDS' NOTICE</span>
+              <span class="cr-divider-icon">📋</span>
+            </div>
+
+            <div class="cr-legal">
+              <p>No tyres were harmed in the making of this simulator.</p>
+              <p>All lap times are subject to FIA stewards' review.</p>
+              <p>Riddhish accepts no liability for excessive cornering speed.</p>
+              <p>Dad's driving licence remains valid. Barely.</p>
+            </div>
+
+            <!-- ── CLOSING ── -->
+            <div class="cr-flag-banner big">🏁</div>
+            <div class="cr-closing">LIGHTS OUT</div>
+            <div class="cr-closing-sub">AND AWAY WE GO</div>
+            <div class="cr-year">© 2025 Riddhish Dogra. All Podiums Reserved.</div>
+            <div class="cr-flag-banner">🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁🏁</div>
+
+            <div class="cr-spacer"></div>
+            <div class="cr-spacer"></div>
+          </div><!-- /credits-scroll -->
+        </div><!-- /credits-outer -->
+      </div><!-- /view-credits -->
+
+    </section>
+  </main>
+
+  <!-- ── CREDITS FIREWORKS ─────────────────────────────────────────────── -->
+  <script>
+  (function() {
+    var _fw_raf = null;
+    var _fw_shells = [];   // rockets still rising
+    var _fw_bursts = [];   // exploded particles
+    var _fw_cv, _fw_cx;
+    var _fw_ac = null;     // Web Audio context
+
+    // ── Audio helpers ────────────────────────────────────────────────────
+    function _getAC() {
+      if (!_fw_ac) {
+        try { _fw_ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) {}
+      }
+      return _fw_ac;
+    }
+
+    // Rising whistle when rocket launches
+    function _playLaunch() {
+      var ac = _getAC(); if (!ac) return;
+      try {
+        var osc  = ac.createOscillator();
+        var gain = ac.createGain();
+        osc.connect(gain); gain.connect(ac.destination);
+        osc.type = 'sine';
+        var t = ac.currentTime;
+        osc.frequency.setValueAtTime(280, t);
+        osc.frequency.exponentialRampToValueAtTime(1400, t + 0.55);
+        gain.gain.setValueAtTime(0.13, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.58);
+        osc.start(t); osc.stop(t + 0.6);
+      } catch(e) {}
+    }
+
+    // Boom + crackle on explosion
+    function _playBoom() {
+      var ac = _getAC(); if (!ac) return;
+      try {
+        var t = ac.currentTime;
+
+        // Low thud
+        var osc  = ac.createOscillator();
+        var gain = ac.createGain();
+        osc.connect(gain); gain.connect(ac.destination);
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(120, t);
+        osc.frequency.exponentialRampToValueAtTime(40, t + 0.25);
+        gain.gain.setValueAtTime(0.35, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+        osc.start(t); osc.stop(t + 0.3);
+
+        // Crackle (short noise burst)
+        var bufLen = ac.sampleRate * 0.18;
+        var buf    = ac.createBuffer(1, bufLen, ac.sampleRate);
+        var data   = buf.getChannelData(0);
+        for (var i = 0; i < bufLen; i++) data[i] = (Math.random() * 2 - 1);
+        var src    = ac.createBufferSource();
+        src.buffer = buf;
+        var bpf    = ac.createBiquadFilter();
+        bpf.type = 'bandpass'; bpf.frequency.value = 3000; bpf.Q.value = 0.6;
+        var ng     = ac.createGain();
+        src.connect(bpf); bpf.connect(ng); ng.connect(ac.destination);
+        ng.gain.setValueAtTime(0.22, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+        src.start(t); src.stop(t + 0.2);
+      } catch(e) {}
+    }
+
+    var FW_COLORS = [
+      '#e10600','#ffd700','#ffffff','#00d2be',
+      '#ff8700','#a855f7','#22d3ee','#f472b6'
+    ];
+
+    function _resize() {
+      var outer = document.getElementById('creditsOuter');
+      if (!_fw_cv || !outer) return;
+      _fw_cv.width  = outer.clientWidth  || 900;
+      _fw_cv.height = outer.clientHeight || 600;
+    }
+
+    // Launch a new rocket from the bottom
+    function _launch() {
+      var cv = _fw_cv;
+      _playLaunch();
+      _fw_shells.push({
+        x:   cv.width  * (0.15 + Math.random() * 0.70),
+        y:   cv.height,
+        vy:  -(cv.height * (0.55 + Math.random() * 0.30)) / 55,  // reach peak in ~55 frames
+        col: FW_COLORS[(Math.random() * FW_COLORS.length) | 0],
+        trail: []
+      });
+    }
+
+    // Explode a shell into a burst of sparks
+    function _explode(s) {
+      _playBoom();
+      var n    = 80 + (Math.random() * 40 | 0);
+      var col2 = FW_COLORS[(Math.random() * FW_COLORS.length) | 0];
+      for (var i = 0; i < n; i++) {
+        var ang  = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.4;
+        var spd  = 1.5 + Math.random() * 4.5;
+        _fw_bursts.push({
+          x: s.x, y: s.y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          col: Math.random() < 0.4 ? col2 : s.col,
+          life: 1.0,
+          decay: 0.012 + Math.random() * 0.016
+        });
+      }
+      // small secondary glitter ring
+      for (var j = 0; j < 25; j++) {
+        var a2 = Math.random() * Math.PI * 2;
+        _fw_bursts.push({
+          x: s.x, y: s.y,
+          vx: Math.cos(a2) * (0.4 + Math.random() * 1.2),
+          vy: Math.sin(a2) * (0.4 + Math.random() * 1.2),
+          col: '#ffffff',
+          life: 0.8,
+          decay: 0.025 + Math.random() * 0.02
+        });
+      }
+    }
+
+    function _tick() {
+      var cv = _fw_cv, cx = _fw_cx;
+      if (!cv || !cx) return;
+      var W = cv.width, H = cv.height;
+
+      // Semi-transparent clear for trail effect
+      cx.fillStyle = 'rgba(0,0,0,0.18)';
+      cx.fillRect(0, 0, W, H);
+
+      // ── shells (rising rockets) ──────────────────────
+      var alive = [];
+      for (var i = 0; i < _fw_shells.length; i++) {
+        var s = _fw_shells[i];
+        s.trail.push({x: s.x, y: s.y});
+        if (s.trail.length > 8) s.trail.shift();
+
+        // draw trail
+        for (var t = 0; t < s.trail.length; t++) {
+          cx.globalAlpha = (t / s.trail.length) * 0.6;
+          cx.fillStyle = s.col;
+          cx.beginPath();
+          cx.arc(s.trail[t].x, s.trail[t].y, 1.5, 0, Math.PI * 2);
+          cx.fill();
+        }
+        cx.globalAlpha = 1;
+
+        s.y += s.vy;
+        s.vy += 0.09;   // gravity
+
+        if (s.vy >= 0) {
+          _explode(s);   // peaked — explode!
+        } else {
+          alive.push(s);
+        }
+      }
+      _fw_shells = alive;
+
+      // ── burst particles ──────────────────────────────
+      var ba = [];
+      for (var b = 0; b < _fw_bursts.length; b++) {
+        var p = _fw_bursts[b];
+        p.x  += p.vx;
+        p.y  += p.vy;
+        p.vy += 0.06;   // gravity
+        p.vx *= 0.97;   // air drag
+        p.life -= p.decay;
+        if (p.life <= 0) continue;
+
+        cx.globalAlpha = p.life * p.life;   // quadratic fade = nicer tail
+        cx.fillStyle   = p.col;
+        cx.beginPath();
+        cx.arc(p.x, p.y, p.life * 2.2, 0, Math.PI * 2);
+        cx.fill();
+        ba.push(p);
+      }
+      _fw_bursts = ba;
+      cx.globalAlpha = 1;
+
+      _fw_raf = requestAnimationFrame(_tick);
+    }
+
+    function _stop() {
+      if (_fw_raf) { cancelAnimationFrame(_fw_raf); _fw_raf = null; }
+      if (_launchTimer) { clearTimeout(_launchTimer); _launchTimer = null; }
+      _fw_shells = [];
+      _fw_bursts = [];
+      // Suspend audio so any playing sounds cut off immediately
+      if (_fw_ac) { try { _fw_ac.suspend(); } catch(e) {} }
+    }
+
+    // Called by app.js whenever user leaves the credits tab
+    window.stopCredits = function() { _stop(); };
+
+    // Auto-launch rockets on a random cadence
+    var _launchTimer = null;
+    function _scheduleLaunch() {
+      var delay = 600 + Math.random() * 900;   // 0.6–1.5 s between rockets
+      _launchTimer = setTimeout(function() {
+        if (!_fw_cv) return;
+        var count = 1 + (Math.random() < 0.3 ? 1 : 0);  // occasionally fire 2 at once
+        for (var i = 0; i < count; i++) {
+          setTimeout(_launch, i * (100 + Math.random() * 200));
+        }
+        _scheduleLaunch();
+      }, delay);
+    }
+
+    // ── Public ────────────────────────────────────────
+    window.startCredits = function() {
+      // Restart the CSS scroll animation
+      var scroll = document.getElementById('creditsScroll');
+      if (scroll) {
+        scroll.style.animation = 'none';
+        void scroll.offsetWidth;
+        scroll.style.animation = '';
+      }
+
+      // (Re)start fireworks canvas
+      _stop();
+      if (_fw_ac) { try { _fw_ac.resume(); } catch(e) {} }
+
+      _fw_cv = document.getElementById('creditsCanvas');
+      if (!_fw_cv) return;
+      _fw_cx = _fw_cv.getContext('2d');
+      _resize();
+
+      // Clear canvas
+      _fw_cx.clearRect(0, 0, _fw_cv.width, _fw_cv.height);
+
+      _tick();
+      _scheduleLaunch();
+      _launch();   // fire one immediately so it's not empty at the start
+    };
+
+    // Kick off automatically when the credits view becomes visible —
+    // we watch for the tab click via the app.js data-view="credits" button
+    document.addEventListener('DOMContentLoaded', function() {
+      document.querySelectorAll('.content-tab').forEach(function(btn) {
+        if (btn.dataset.view === 'credits') {
+          btn.addEventListener('click', function() {
+            setTimeout(function() {
+              if (typeof startCredits === 'function') startCredits();
+            }, 60);
+          });
+        }
+      });
+    });
+  })();
+  </script>
+
+  <script src="audio.js?v=11"></script>
+  <script src="app.js?v=11"></script>
+  <script src="track-map.js?v=11"></script>
+  <script src="driver-mode.js?v=123"></script>
+  <script src="garage.js?v=11"></script>
+  <script src="strategy.js?v=11"></script>
+  <script src="garage3D.js?v=6"></script>
+  <script>
+  // ── Theme toggle ─────────────────────────────────────────────────────────
+  (function () {
+    const root  = document.documentElement;
+    const icon  = document.getElementById('themeIcon');
+    const label = document.getElementById('themeLabel');
+    // Restore saved preference (default = dark)
+    const saved = localStorage.getItem('f1-theme') || 'dark';
+    applyTheme(saved);
+
+    window.toggleTheme = function () {
+      const next = root.dataset.theme === 'light' ? 'dark' : 'light';
+      applyTheme(next);
+      localStorage.setItem('f1-theme', next);
+      // reinit the 3D car so it picks the right scene colors
+      if (typeof garageDrawCar === 'function') {
+        window._g3ForceReinit = true;
+        garageDrawCar();
+        window._g3ForceReinit = false;
+      }
+    };
+
+    function applyTheme(t) {
+      if (t === 'light') {
+        root.dataset.theme = 'light';
+        if (icon)  icon.textContent  = '🌙';
+        if (label) label.textContent = 'DARK';
+      } else {
+        delete root.dataset.theme;
+        if (icon)  icon.textContent  = '☀️';
+        if (label) label.textContent = 'LIGHT';
+      }
+    }
+  })();
+  </script>
+</body>
+</html>

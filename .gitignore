@@ -1,0 +1,15 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Local dev servers (not needed on Netlify)
+serve.py
+dev-server.py
+
+# Editor
+.vscode/
+.idea/
+
+# Netlify local cache
+.netlify/

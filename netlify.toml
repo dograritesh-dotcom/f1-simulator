@@ -1,0 +1,19 @@
+[build]
+  publish = "."        # root folder — index.html is already here
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    # Allow SharedArrayBuffer (needed for some Web Audio paths)
+    Cross-Origin-Opener-Policy = "same-origin"
+    Cross-Origin-Embedder-Policy = "require-corp"
+
+[[headers]]
+  for = "/*.js"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/*.css"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
