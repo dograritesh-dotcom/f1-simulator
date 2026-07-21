@@ -967,7 +967,8 @@ html, body {
 .dm-canvas-wrap {
   position: relative;
   display: inline-block;
-  width: 640px;
+  width: 960px;
+  max-width: 100%;
   background: #1a1a2a;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -977,8 +978,9 @@ html, body {
 }
 #dmCanvas {
   display: block;
-  width: 640px;
-  height: 440px;
+  width: 960px;
+  height: 540px;
+  max-width: 100%;
 }
 
 /* Cockpit fullscreen mode */
@@ -1175,13 +1177,14 @@ html, body {
   bottom: 14px;
   left: 14px;
   border-radius: 8px;
-  border: 2px solid #ffd400;
-  background: rgba(0,0,0,0.55);
+  border: 1px solid rgba(255,255,255,0.22);
+  background: rgba(8,8,14,0.62);
   z-index: 10;
   pointer-events: none;
-  width: 210px !important;
-  height: 140px !important;
+  width: 150px !important;
+  height: 100px !important;
   box-shadow: 0 4px 14px rgba(0,0,0,.5);
+  opacity: 0.92;
 }
 
 /* Controls legend */
@@ -2713,10 +2716,131 @@ body.dm-fs-active { overflow: hidden; }
   border-color: #4db8ff;
 }
 
+/* ═══ F1-BROADCAST HUD ═══════════════════════════════════════════════════ */
+
+/* Old widgets replaced by the broadcast cluster */
+.dm-hud-left, .dm-rr3-speed, .dm-rr3-position { display: none !important; }
+
+/* Timing tower — F1 TV style, left edge */
+.dm-tower {
+  position: absolute;
+  top: 56px;
+  left: 10px;
+  z-index: 44;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+  font-family: 'Titillium Web', sans-serif;
+}
+.dm-tower-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(10,10,18,0.78);
+  border-radius: 4px;
+  padding: 2px 8px 2px 5px;
+  min-width: 86px;
+}
+.dm-tower-row b {
+  font-size: 11px;
+  font-weight: 900;
+  color: #fff;
+  width: 16px;
+  text-align: center;
+}
+.dm-tower-row i {
+  width: 4px;
+  height: 12px;
+  border-radius: 2px;
+}
+.dm-tower-row span {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #e8e8ee;
+}
+.dm-tower-row.me {
+  background: linear-gradient(90deg, rgba(225,6,0,0.92), rgba(140,0,0,0.85));
+  box-shadow: 0 0 10px rgba(225,6,0,0.4);
+}
+.dm-tower-row.me span { color: #fff; }
+
+/* Rev cluster — bottom centre: LED strip over position + gear + speed */
+.dm-cluster {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 46;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: linear-gradient(180deg, rgba(12,12,20,0.88), rgba(6,6,10,0.92));
+  border: 1px solid rgba(255,255,255,0.14);
+  border-radius: 12px;
+  padding: 8px 18px 6px;
+  pointer-events: none;
+  font-family: 'Titillium Web', sans-serif;
+  box-shadow: 0 4px 18px rgba(0,0,0,0.55);
+}
+.dm-leds {
+  display: flex;
+  gap: 4px;
+}
+.dm-leds span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.10);
+  transition: background 0.05s;
+}
+.dm-leds span.on-g { background: #00e05a; box-shadow: 0 0 6px #00e05a; }
+.dm-leds span.on-r { background: #ff2800; box-shadow: 0 0 6px #ff2800; }
+.dm-leds span.on-b { background: #4d7dff; box-shadow: 0 0 8px #4d7dff; }
+.dm-cluster-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.dm-pos-big {
+  font-size: 20px;
+  font-weight: 900;
+  color: #ffd400;
+  min-width: 40px;
+  text-align: center;
+}
+.dm-gear-big {
+  font-size: 44px;
+  font-weight: 900;
+  line-height: 0.9;
+  color: #fff;
+  min-width: 34px;
+  text-align: center;
+  text-shadow: 0 0 14px rgba(255,255,255,0.35);
+}
+.dm-speed-kmh {
+  font-size: 24px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #e8e8ee;
+  min-width: 74px;
+  text-align: right;
+}
+.dm-speed-kmh small {
+  display: block;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #9aa;
+  text-align: right;
+}
+
 /* ── Practice-mode track instruction panel ───────────────────────────────── */
 .dm-track-instruction {
   position: absolute;
-  bottom: 90px;
+  bottom: 130px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;

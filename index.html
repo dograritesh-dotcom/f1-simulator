@@ -13,7 +13,7 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.145.0/examples/js/objects/Sky.js"></script>
   <script src="tracks-data.js?v=11"></script>
   <script src="simulation.js?v=11"></script>
-  <link rel="stylesheet" href="style.css?v=11" />
+  <link rel="stylesheet" href="style.css?v=12" />
 
 </head>
 <body>
@@ -823,9 +823,9 @@
 
           <!-- Canvas + HUD overlay -->
           <div class="dm-canvas-wrap">
-            <canvas id="dmCanvas" width="640" height="440"></canvas>
+            <canvas id="dmCanvas" width="960" height="540"></canvas>
             <canvas id="dmMiniMap" class="dm-minimap-canvas" width="130" height="85"></canvas>
-            <canvas id="dmHUDOverlay" width="640" height="440" style="display:none;position:absolute;top:0;left:0;pointer-events:none;"></canvas>
+            <canvas id="dmHUDOverlay" width="960" height="540" style="display:none;position:absolute;top:0;left:0;pointer-events:none;"></canvas>
 
             <!-- T3.2: Overtake notification banner -->
             <div class="dm-overtake" id="dmOvertake">OVERTAKE!</div>
@@ -850,6 +850,19 @@
             <div class="dm-track-instruction" id="dmTrackInstruction" style="display:none">
               <span class="dm-instr-icon">→</span>
               <span class="dm-instr-text">STRAIGHT</span>
+            </div>
+
+            <!-- F1-broadcast timing tower (left edge) -->
+            <div class="dm-tower" id="dmTower"></div>
+
+            <!-- F1-broadcast rev cluster: LED strip + position + gear + speed -->
+            <div class="dm-cluster">
+              <div class="dm-leds" id="dmLeds"></div>
+              <div class="dm-cluster-row">
+                <div class="dm-pos-big" id="dmPosBig">P1</div>
+                <div class="dm-gear-big" id="dmGearBig">1</div>
+                <div class="dm-speed-kmh" id="dmSpeedKmh">0<small>KM/H</small></div>
+              </div>
             </div>
 
             <!-- Fullscreen toggle (top-right) -->
@@ -1498,7 +1511,7 @@
   <script src="audio.js?v=11"></script>
   <script src="app.js?v=11"></script>
   <script src="track-map.js?v=11"></script>
-  <script src="driver-mode.js?v=125"></script>
+  <script src="driver-mode.js?v=126"></script>
   <script src="garage.js?v=11"></script>
   <script src="strategy.js?v=11"></script>
   <script src="garage3D.js?v=6"></script>

@@ -1,6 +1,6 @@
 'use strict';
 
-console.log('%c🏎️ driver-mode.js v124 — REALISM PACK: ACES filmic tone mapping + sun/hemisphere lighting + car roll/pitch dynamics + contact shadows + speed-FOV chase cam + camera shake + tyre smoke/dust + exhaust flames + speed lines + brake marker boards', 'color:#fff;font-weight:800;font-size:14px;background:#cc0000;padding:3px 8px;border-radius:4px');
+console.log('%c🏎️ driver-mode.js v126 — CONSOLE LOOK: 16:9 widescreen + LOW F1-24 chase cam + textured road w/ racing line + muted GT7 colour grade + sky sun glare + broadcast HUD (timing tower + LED rev cluster)', 'color:#fff;font-weight:800;font-size:14px;background:#cc0000;padding:3px 8px;border-radius:4px');
 
 /* ── Driver Mode 3D — Chase Camera (third-person) ────────────────────────────
    Three.js renders a cinematic behind-car view with a visible F1 car model.
@@ -8,7 +8,7 @@ console.log('%c🏎️ driver-mode.js v124 — REALISM PACK: ACES filmic tone ma
 
 const WORLD_W = 1800, WORLD_H = 1100;
 const TRACK_HALF_W = 26;
-const VIEW_W = 640, VIEW_H = 440;
+const VIEW_W = 960, VIEW_H = 540;   // 16:9 cinematic widescreen (was 640×440)
 
 // ── Three.js state ────────────────────────────────────────────────────────────
 let _renderer = null, _scene = null, _camera = null;
@@ -18,22 +18,24 @@ let _dmCarModel = null;          // cached RB19 GLB scene
 let _dmCarLoading = false;        // load-in-flight guard
 
 // ── T2.1: Per-track visual themes ──────────────────────────────────────
+// Colour-graded like a modern console racer: olive grass, hazy skies —
+// no neon cartoon values (GT7 rule: real grass is olive, not lime).
 const TRACK_THEMES = {
   monza: {
-    sky:['#1e6cd4','#5298e0','#a8d0eb','#d5eaf6'],
+    sky:['#4a7fc0','#7aa6d2','#b5d2e6','#dcebf4'],
     clouds:{count:30,opacity:0.65},
-    grass:0x4fb834, mtn:0x4a6a3a, name:'MONZA',
+    grass:0x5d8a42, mtn:0x55684a, name:'MONZA',
     kerbA:0x009246, kerbB:0xffffff, kerbC:0xce2b37,  // Italian tricolor
     italianBanners:true,
   },
   silverstone: {
     sky:['#5a6e82','#7a90a8','#b0c0cc','#ccd4dc'],
     clouds:{count:55,opacity:0.9,grey:true},
-    grass:0x5cb84d, mtn:0x4c7a3a, name:'SILVERSTONE',
+    grass:0x679156, mtn:0x5a7050, name:'SILVERSTONE',
     extraStands:true, ukTheme:true,
   },
   monaco: {
-    sky:['#1070d8','#4298e4','#90c8e8','#c0dff0'],
+    sky:['#3f7fc4','#6aa4d8','#9cc8e4','#c4dff0'],
     clouds:{count:8,opacity:0.30},
     grass:0x787c80, mtn:0x8c7a6c, name:'MONACO',
     street:true, harbor:true, noTrees:true, closeCityBuildings:true,
@@ -41,19 +43,19 @@ const TRACK_THEMES = {
   spa: {
     sky:['#4a6a88','#6a8aac','#a8c0d0','#c4d4de'],
     clouds:{count:50,opacity:0.85,grey:true},
-    grass:0x2a5a1c, mtn:0x264d18, name:'SPA',
+    grass:0x3d5c2e, mtn:0x33502a, name:'SPA',
     denseTrees:true, forestGreen:true,
   },
   bahrain: {
-    sky:['#b88848','#d4ab70','#e8d0a4','#f4e8cc'],
+    sky:['#b08a52','#cca878','#e2d0a8','#f0e6cc'],
     clouds:{count:4,opacity:0.15},
-    grass:0x9c7e44, mtn:0xb09060, name:'BAHRAIN',
+    grass:0x9a8458, mtn:0xa8906a, name:'BAHRAIN',
     desert:true, noTrees:true,
   },
   suzuka: {
-    sky:['#6aaad8','#8ec4e0','#c0dcea','#d8eaf2'],
+    sky:['#6a9cc4','#8ebcd8','#c0dcea','#d8eaf2'],
     clouds:{count:22,opacity:0.55},
-    grass:0x56c44c, mtn:0x3a7d2a, name:'SUZUKA',
+    grass:0x5f9a50, mtn:0x4d7a40, name:'SUZUKA',
     cherryBlossoms:true,
   },
   singapore: {
@@ -65,7 +67,7 @@ const TRACK_THEMES = {
   hungaroring: {
     sky:['#7090b0','#90aac4','#c0ceda','#d4dde6'],
     clouds:{count:18,opacity:0.45,warm:true},
-    grass:0x78bc44, mtn:0x6a8a3a, name:'HUNGARORING',
+    grass:0x7a9c52, mtn:0x6f7f4e, name:'HUNGARORING',
     sunflowers:true,
   },
 };
@@ -239,6 +241,7 @@ let _fxCanvas = null, _fxCtx = null;   // 2D overlay: speed lines + vignette
 let _speedStreaks = [];           // persistent streak particles for speed lines
 let _dmLastGear = 1;              // detect gear changes for camera jolt
 let _dmShakeImpulse = 0;          // decaying camera-shake impulse
+let _dmTowerNextMs = 0;           // throttle timing-tower DOM rebuilds
 let _cockpitLight = null;
 
 let _dmCamPos = null, _dmCamLook = null;   // smoothed chase-cam targets
@@ -348,11 +351,24 @@ function buildDMTrack(trackKey) {
   // ╔════════════════════════════════════════════════════════════════════╗
   // ║  HUGE RED/WHITE KERBS — F1 sausage style                          ║
   // ╚════════════════════════════════════════════════════════════════════╝
-  // Kerb-inner-mask: matches asphalt colour so kerb is only visible OUTSIDE the track
-  _trackGroup.add(new THREE.Mesh(
-    makeRibbon(dmCurve, TRACK_HALF_W, 0.56),
-    new THREE.MeshBasicMaterial({ color: 0x53565e, side: THREE.DoubleSide })
-  ));
+  // Kerb-inner-mask doubles as the VISIBLE road surface — now textured:
+  // asphalt grain + rubbered racing line + white edge lines, tiled along
+  // the lap so detail rushes past at speed (the #1 motion cue).
+  {
+    let trackLen = 0;
+    for (let i = 1; i < dmCurve.length; i++) {
+      trackLen += Math.hypot(dmCurve[i].x - dmCurve[i-1].x, dmCurve[i].z - dmCurve[i-1].z);
+    }
+    const asphaltTex = _dmMakeAsphaltTex();
+    asphaltTex.wrapS = THREE.ClampToEdgeWrapping;          // U = track width, once
+    asphaltTex.wrapT = THREE.RepeatWrapping;               // V = tiles along the lap
+    asphaltTex.repeat.set(1, Math.max(8, Math.round(trackLen / 46)));
+    asphaltTex.anisotropy = _renderer ? _renderer.capabilities.getMaxAnisotropy() : 4;
+    _trackGroup.add(new THREE.Mesh(
+      makeRibbon(dmCurve, TRACK_HALF_W, 0.56),
+      new THREE.MeshBasicMaterial({ map: asphaltTex, side: THREE.DoubleSide })
+    ));
+  }
   const kerbStripeCount = 50;
   const stripeLen = Math.floor(dmCurve.length / kerbStripeCount);
   for (let si = 0; si < kerbStripeCount; si++) {
@@ -1508,6 +1524,23 @@ function initScene(canvasEl) {
       skyCtx.beginPath(); skyCtx.arc(cx, cy, cr, 0, Math.PI*2); skyCtx.fill();
     }
   }
+  if (!_theme.night) {
+    // Sun + glare bloom — gives the sky a light SOURCE instead of flat gradient
+    const sunX = 700, sunY = 95;
+    const halo = skyCtx.createRadialGradient(sunX, sunY, 0, sunX, sunY, 190);
+    halo.addColorStop(0,    'rgba(255,250,230,0.95)');
+    halo.addColorStop(0.12, 'rgba(255,244,200,0.55)');
+    halo.addColorStop(0.45, 'rgba(255,240,190,0.16)');
+    halo.addColorStop(1,    'rgba(255,238,180,0)');
+    skyCtx.fillStyle = halo;
+    skyCtx.beginPath(); skyCtx.arc(sunX, sunY, 190, 0, Math.PI*2); skyCtx.fill();
+    const core = skyCtx.createRadialGradient(sunX, sunY, 0, sunX, sunY, 26);
+    core.addColorStop(0,   'rgba(255,255,250,1)');
+    core.addColorStop(0.7, 'rgba(255,252,235,0.9)');
+    core.addColorStop(1,   'rgba(255,250,220,0)');
+    skyCtx.fillStyle = core;
+    skyCtx.beginPath(); skyCtx.arc(sunX, sunY, 26, 0, Math.PI*2); skyCtx.fill();
+  }
   const skyTex = new THREE.CanvasTexture(skyCanvas);
   _scene.background = skyTex;
 
@@ -1570,43 +1603,48 @@ function initScene(canvasEl) {
 
 
 
-// ── Asphalt texture — painted on canvas with skid marks + racing line ───────
+// ── Asphalt texture — GT7-style road: dark tarmac, rubbered racing line,
+//    baked white edge lines. U spans the track width, V tiles along it. ──────
 function _dmMakeAsphaltTex() {
   const cv = document.createElement('canvas');
   cv.width = 256; cv.height = 256;
   const c = cv.getContext('2d');
-  // Base grey asphalt
-  c.fillStyle = '#52555c';
+  // Base — dark warm grey (real tarmac, not cartoon grey)
+  c.fillStyle = '#3d3f45';
   c.fillRect(0, 0, 256, 256);
-  // Noise grain
-  for (let i = 0; i < 4500; i++) {
+  // Heavy noise grain — reads as texture rushing past at speed
+  for (let i = 0; i < 7000; i++) {
     const x = (Math.random() * 256) | 0;
     const y = (Math.random() * 256) | 0;
-    const shade = 60 + (Math.random() * 40 | 0);
-    c.fillStyle = `rgb(${shade},${shade},${shade+4})`;
+    const shade = 44 + (Math.random() * 38 | 0);
+    c.fillStyle = `rgb(${shade},${shade},${shade+3})`;
     c.fillRect(x, y, 1, 1);
   }
   // Dark "rubbered-in" racing line down the centre (where tyres lay rubber)
-  const rg = c.createLinearGradient(96, 0, 160, 0);
-  rg.addColorStop(0,   'rgba(20,20,24,0)');
-  rg.addColorStop(0.5, 'rgba(20,20,24,0.62)');
-  rg.addColorStop(1,   'rgba(20,20,24,0)');
+  const rg = c.createLinearGradient(88, 0, 168, 0);
+  rg.addColorStop(0,   'rgba(16,16,20,0)');
+  rg.addColorStop(0.5, 'rgba(16,16,20,0.55)');
+  rg.addColorStop(1,   'rgba(16,16,20,0)');
   c.fillStyle = rg;
   c.fillRect(0, 0, 256, 256);
-  // Skid marks — random dark streaks
-  for (let i = 0; i < 14; i++) {
-    const x = 100 + Math.random() * 56;
+  // Skid marks — random dark streaks near the racing line
+  for (let i = 0; i < 12; i++) {
+    const x = 96 + Math.random() * 60;
     const y = Math.random() * 256;
-    const w = 4 + Math.random() * 10;
+    const w = 4 + Math.random() * 9;
     const h = 30 + Math.random() * 80;
-    c.fillStyle = `rgba(10,10,14,${0.18 + Math.random() * 0.22})`;
+    c.fillStyle = `rgba(8,8,12,${0.16 + Math.random() * 0.2})`;
     c.fillRect(x, y, w, h);
   }
-  // Faint horizontal "joints" every ~30 px (typical asphalt slab pattern)
+  // Faint asphalt slab joints
   for (let y = 0; y < 256; y += 33) {
-    c.fillStyle = 'rgba(0,0,0,0.18)';
+    c.fillStyle = 'rgba(0,0,0,0.15)';
     c.fillRect(0, y, 256, 1);
   }
+  // WHITE EDGE LINES baked into the outermost texels (track boundary lines)
+  c.fillStyle = 'rgba(240,240,245,0.95)';
+  c.fillRect(0, 0, 5, 256);
+  c.fillRect(251, 0, 5, 256);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -1698,17 +1736,18 @@ function updateCamera() {
     // ── CHASE CAM — F1-game style: FOV widens with speed, shakes at pace ──
     const sp = Math.min(1, Math.abs(dmCar.speed) / (C.maxSpeed || 1));
 
-    // Speed rush: 60° crawling → 76° flat-out (classic racing-game trick)
-    _camera.fov = 60 + sp * 16;
+    // Speed rush: 58° crawling → 74° flat-out (classic racing-game trick)
+    _camera.fov = 58 + sp * 16;
     _camera.updateProjectionMatrix();
 
-    // Camera pulls back + rises slightly at speed
-    const camDist = 14 + sp * 4;
-    const sideOff = -0.10;
+    // F1 24-style LOW chase cam: just above the rear wing, tight to the car.
+    // Car is ~16 units long (tail at 8 behind centre) — cam sits ~4.5 behind it.
+    const camDist = 12.5 + sp * 2.5;
+    const sideOff = -0.06;
     const fc = Math.cos(dmCar.angle + sideOff);
     const fs = Math.sin(dmCar.angle + sideOff);
     const tx = dmCar.x - fc * camDist;
-    const ty = 5.5 + sp * 1.2;
+    const ty = 3.6 + sp * 0.7;
     const tz = dmCar.y - fs * camDist;
     if (!_dmCamPos) _dmCamPos = new THREE.Vector3(tx, ty, tz);
     _dmCamPos.x += (tx - _dmCamPos.x) * 0.20;
@@ -1729,10 +1768,12 @@ function updateCamera() {
     }
 
     // Look ahead INTO the corner while steering (right = (-sin, cos) here)
+    // Look point slightly above ground far up the road → horizon sits mid-frame,
+    // road fills the lower half, car rides big at the bottom — console framing.
     const cornerLook = dmCar.steer * 9 * sp;
-    const lx = dmCar.x + cos * 25 - sin * cornerLook;
-    const ly = 2.5;
-    const lz = dmCar.y + sin * 25 + cos * cornerLook;
+    const lx = dmCar.x + cos * 30 - sin * cornerLook;
+    const ly = 3.0;
+    const lz = dmCar.y + sin * 30 + cos * cornerLook;
     if (!_dmCamLook) _dmCamLook = new THREE.Vector3(lx, ly, lz);
     _dmCamLook.x += (lx - _dmCamLook.x) * 0.24;
     _dmCamLook.y += (ly - _dmCamLook.y) * 0.24;
@@ -2028,6 +2069,47 @@ function updateHUD() {
   if (tb) {
     tb.style.width      = Math.round(dmCar.tyre * 100) + '%';
     tb.style.background = dmCar.tyre > 0.75 ? '#00d66b' : dmCar.tyre > 0.60 ? '#ffd700' : '#e10600';
+  }
+
+  // ── F1-broadcast rev cluster: LED strip + gear + speed + position ─────────
+  const leds = $('dmLeds');
+  if (leds) {
+    if (!leds.childElementCount) {
+      for (let i = 0; i < 14; i++) leds.appendChild(document.createElement('span'));
+    }
+    const f = Math.max(0, Math.min(1, (dmCar.rpmDisplay - 6000) / 9000));
+    const lit = Math.round(f * 14);
+    for (let i = 0; i < leds.children.length; i++) {
+      leds.children[i].className =
+        i < lit ? (i < 8 ? 'on-g' : i < 12 ? 'on-r' : 'on-b') : '';
+    }
+  }
+  if ($('dmGearBig'))  $('dmGearBig').textContent = dmCar.gear;
+  if ($('dmSpeedKmh')) $('dmSpeedKmh').innerHTML  = spd + '<small>KM/H</small>';
+  if ($('dmPosBig')) {
+    $('dmPosBig').textContent = 'P' + _calcPlayerPosition();
+    $('dmPosBig').style.display = (_dmRaceMode === 'sprint') ? '' : 'none';
+  }
+
+  // ── Broadcast timing tower (left edge, rebuilt every 400ms) ───────────────
+  const tower = $('dmTower');
+  if (tower) {
+    const sprint = (_dmRaceMode === 'sprint') && _aiCars.length > 0;
+    tower.style.display = sprint ? '' : 'none';
+    if (sprint && performance.now() > _dmTowerNextMs) {
+      _dmTowerNextMs = performance.now() + 400;
+      const playerTotal = (dmCar.lapCount || 0) + trackProgress(dmCar.x, dmCar.y);
+      const rows = [{ tag: 'YOU', total: playerTotal, me: true, col: '#1e5bc6' }];
+      for (const ai of _aiCars) {
+        rows.push({ tag: ai.teamName, total: ai.lap + ai.progress, me: false,
+                    col: '#' + ai.teamColor.toString(16).padStart(6, '0') });
+      }
+      rows.sort((a, b) => b.total - a.total);
+      tower.innerHTML = rows.map((r, i) =>
+        `<div class="dm-tower-row${r.me ? ' me' : ''}"><b>${i + 1}</b>` +
+        `<i style="background:${r.col}"></i><span>${r.tag}</span></div>`
+      ).join('');
+    }
   }
 
   // ── Track instruction panel (practice mode only) ──────────────────────────
@@ -2815,8 +2897,8 @@ function dmToggleFullscreen() {
       _renderer.setSize(W, H);
       _camera.aspect = W / H;
     } else {
-      _renderer.setSize(640, 440);
-      _camera.aspect = 640 / 440;
+      _renderer.setSize(VIEW_W, VIEW_H);
+      _camera.aspect = VIEW_W / VIEW_H;
     }
     _camera.updateProjectionMatrix();
   }, 60);
