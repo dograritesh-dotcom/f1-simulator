@@ -1,6 +1,6 @@
 'use strict';
 
-console.log('%c🏎️ driver-mode.js v109 — Singapore fix: hexToRgba + try/catch on environment build — vibrant + lampposts + pit lane + apex cones + fullscreen + key HUD — FIX: TAG HEUER wall gone, kerbs raised+visible: skybox + crowds + buildings + trees + banners', 'color:#fff;font-weight:800;font-size:14px;background:#cc0000;padding:3px 8px;border-radius:4px');
+console.log('%c🏎️ driver-mode.js v124 — REALISM PACK: ACES filmic tone mapping + sun/hemisphere lighting + car roll/pitch dynamics + contact shadows + speed-FOV chase cam + camera shake + tyre smoke/dust + exhaust flames + speed lines + brake marker boards', 'color:#fff;font-weight:800;font-size:14px;background:#cc0000;padding:3px 8px;border-radius:4px');
 
 /* ── Driver Mode 3D — Chase Camera (third-person) ────────────────────────────
    Three.js renders a cinematic behind-car view with a visible F1 car model.
@@ -117,6 +117,11 @@ function _spawnAICars() {
 
     const group = new THREE.Group();
     group.add(carInstance);
+    // AI groups sit at world y=0 (model carries its own height offset),
+    // so raise the shadow to just above the track surface (y≈0.56)
+    const aiShadow = _makeBlobShadow(18, 9, 0.5);
+    aiShadow.position.y = 0.60;
+    group.add(aiShadow);
     _scene.add(group);
 
     // F1-style starting grid: 9 AI cars staggered BEHIND the player, 2-wide.
@@ -223,6 +228,17 @@ let _cockpitMode = false;            // legacy alias: true iff NOT chase
 let _cockpitGroup = null;
 let _steeringWheel = null;
 let _hudOverlay = null, _hudCtx2D = null;
+
+// ── Realism FX state ─────────────────────────────────────────────────────────
+let _carBody = null;              // inner group: car model only (roll/pitch animates this)
+let _dmSun = null;                // directional sunlight
+let _smokePool = [];              // reusable smoke/dust sprites
+let _smokeIdx = 0;
+let _exhaustFlame = null;         // additive flame sprite at the rear
+let _fxCanvas = null, _fxCtx = null;   // 2D overlay: speed lines + vignette
+let _speedStreaks = [];           // persistent streak particles for speed lines
+let _dmLastGear = 1;              // detect gear changes for camera jolt
+let _dmShakeImpulse = 0;          // decaying camera-shake impulse
 let _cockpitLight = null;
 
 let _dmCamPos = null, _dmCamLook = null;   // smoothed chase-cam targets
@@ -1144,18 +1160,87 @@ function _buildTrackEnvironment(trackKey) {
       _trackGroup.add(hill);
     }
   }
+
+  // ── BRAKE MARKER BOARDS — 150 / 100 / 50 signs before every braking zone ──
+  // Uses the real per-track braking-zone data (TRACK_DATA[track].braking).
+  const braking = (TRACK_DATA[trackKey] && TRACK_DATA[trackKey].braking) || [];
+  const Ncurve = dmCurve.length;
+  for (const bz of braking) {
+    [['150', 0.024], ['100', 0.016], ['50', 0.008]].forEach(([label, back]) => {
+      let tPos = bz.s - back;
+      if (tPos < 0) tPos += 1;
+      const bi = Math.floor(tPos * (Ncurve - 1));
+      const p  = dmCurve[bi];
+      const pn = dmCurve[(bi + 1) % Ncurve];
+      const dx = pn.x - p.x, dz = pn.z - p.z, l = Math.hypot(dx, dz) || 1;
+      // Board texture: red panel with big white number
+      const cv = document.createElement('canvas');
+      cv.width = 128; cv.height = 96;
+      const c = cv.getContext('2d');
+      c.fillStyle = '#cc0400'; c.fillRect(0, 0, 128, 96);
+      c.strokeStyle = '#ffffff'; c.lineWidth = 6; c.strokeRect(3, 3, 122, 90);
+      c.fillStyle = '#ffffff'; c.font = '900 52px Arial';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(label, 64, 50);
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const board = new THREE.Mesh(
+        new THREE.PlaneGeometry(7, 5),
+        new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
+      );
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.22, 4, 6),
+        new THREE.MeshBasicMaterial({ color: 0x888890 })
+      );
+      const bx = p.x + (-dz/l) * (TRACK_HALF_W + 9);
+      const bzz = p.z + ( dx/l) * (TRACK_HALF_W + 9);
+      post.position.set(bx, 2, bzz);
+      board.position.set(bx, 6.2, bzz);
+      board.lookAt(p.x, 6.2, p.z);
+      _trackGroup.add(post);
+      _trackGroup.add(board);
+    });
+  }
 }
 
 // ── 3D Car Model ──────────────────────────────────────────────────────────────
+// Soft elliptical contact shadow — sells "the car is ON the road" better than
+// shadow maps ever could here (the track is unlit MeshBasicMaterial, which
+// cannot receive real shadows).
+function _makeBlobShadow(len, wid, opacity) {
+  const cv = document.createElement('canvas');
+  cv.width = 128; cv.height = 128;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(64, 64, 8, 64, 64, 62);
+  g.addColorStop(0,   'rgba(0,0,0,0.85)');
+  g.addColorStop(0.6, 'rgba(0,0,0,0.55)');
+  g.addColorStop(1,   'rgba(0,0,0,0)');
+  c.fillStyle = g;
+  c.beginPath(); c.ellipse(64, 64, 62, 62, 0, 0, Math.PI*2); c.fill();
+  const tex = new THREE.CanvasTexture(cv);
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(wid, len),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: opacity,
+                                  depthWrite: false })
+  );
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = 0.03;              // just above the track surface, below the car
+  m.renderOrder = 2;
+  return m;
+}
+
 function buildCarMesh() {
   if (_carGroup) { _scene.remove(_carGroup); }
   _carGroup = new THREE.Group();
+  _carBody  = new THREE.Group();    // roll/pitch animates this inner group only
+  _carGroup.add(_carBody);
+  _carGroup.add(_makeBlobShadow(18, 9, 0.55));
   _scene.add(_carGroup);
 
   // If cached → clone and use immediately
   if (_dmCarModel) {
     const inst = _dmCarModel.clone(true);
-    _carGroup.add(inst);
+    _carBody.add(inst);
     _spawnAICars();
     _dmStartCountdown();
     return;
@@ -1166,7 +1251,7 @@ function buildCarMesh() {
   const tmpCar = new THREE.Mesh(new THREE.BoxGeometry(4, 1.5, 10), tmpMat);
   tmpCar.position.y = 0.8;
   tmpCar.name = '__dmCarTmp';
-  _carGroup.add(tmpCar);
+  _carBody.add(tmpCar);
 
   if (_dmCarLoading) return;
   if (typeof THREE.GLTFLoader === 'undefined') {
@@ -1216,10 +1301,10 @@ function buildCarMesh() {
       _dmCarModel = car;
 
       // Swap into all live car groups (just this one for now)
-      if (_carGroup) {
-        const tmp = _carGroup.getObjectByName('__dmCarTmp');
-        if (tmp) _carGroup.remove(tmp);
-        _carGroup.add(_dmCarModel.clone(true));
+      if (_carBody) {
+        const tmp = _carBody.getObjectByName('__dmCarTmp');
+        if (tmp) _carBody.remove(tmp);
+        _carBody.add(_dmCarModel.clone(true));
       }
       _dmCarLoading = false;
       console.log('[driver-mode] RB19 model loaded.');
@@ -1365,7 +1450,9 @@ function initScene(canvasEl) {
   _renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true });
   _renderer.setSize(VIEW_W, VIEW_H);
   _renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  _renderer.toneMapping = THREE.NoToneMapping;
+  // Filmic tone mapping — richer colours, soft highlight rolloff like real game engines
+  _renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  _renderer.toneMappingExposure = 1.25;
   try { _renderer.outputColorSpace = THREE.SRGBColorSpace; } catch(e){}
 
   _scene = new THREE.Scene();
@@ -1426,8 +1513,25 @@ function initScene(canvasEl) {
 
   _camera = new THREE.PerspectiveCamera(60, VIEW_W / VIEW_H, 0.5, 8000);
 
-  // Lights still added but UNUSED — we use MeshBasicMaterial (unlit)
-  _scene.add(new THREE.AmbientLight(0xffffff, 1.0));
+  // Lighting rig — environment stays MeshBasicMaterial (unlit, always visible),
+  // but the GLB car uses MeshStandardMaterial and now gets REAL shading:
+  // hemisphere sky bounce + a directional sun with specular highlights.
+  const night = !!_theme.night;
+  _scene.add(new THREE.AmbientLight(night ? 0x8090b8 : 0xffffff, night ? 0.45 : 0.65));
+  const hemi = new THREE.HemisphereLight(
+    night ? 0x223060 : 0xbfd8ff,             // sky colour
+    night ? 0x0a0a14 : 0x6a5a3a,             // ground bounce
+    night ? 0.5 : 0.7
+  );
+  _scene.add(hemi);
+  _dmSun = new THREE.DirectionalLight(
+    night ? 0xaabbee : 0xfff2d8,             // warm sun / cool floodlights
+    night ? 1.2 : 1.7
+  );
+  _dmSun.position.set(WORLD_W/2 + 600, 900, WORLD_H/2 - 400);
+  _dmSun.target.position.set(WORLD_W/2, 0, WORLD_H/2);
+  _scene.add(_dmSun);
+  _scene.add(_dmSun.target);
   _cockpitLight = new THREE.PointLight(0xfff0e0, 0, 30);
   _scene.add(_cockpitLight);
 
@@ -1591,30 +1695,52 @@ function updateCamera() {
     if (_cockpitLight) _cockpitLight.intensity = 0.6;
 
   } else {
-    // ── CHASE CAM — Real Racing 3 style, low + slightly to the side ──────
-    _camera.fov = 62;
+    // ── CHASE CAM — F1-game style: FOV widens with speed, shakes at pace ──
+    const sp = Math.min(1, Math.abs(dmCar.speed) / (C.maxSpeed || 1));
+
+    // Speed rush: 60° crawling → 76° flat-out (classic racing-game trick)
+    _camera.fov = 60 + sp * 16;
     _camera.updateProjectionMatrix();
 
+    // Camera pulls back + rises slightly at speed
+    const camDist = 14 + sp * 4;
     const sideOff = -0.10;
     const fc = Math.cos(dmCar.angle + sideOff);
     const fs = Math.sin(dmCar.angle + sideOff);
-    const tx = dmCar.x - fc * 14;
-    const ty = 5.5;
-    const tz = dmCar.y - fs * 14;
+    const tx = dmCar.x - fc * camDist;
+    const ty = 5.5 + sp * 1.2;
+    const tz = dmCar.y - fs * camDist;
     if (!_dmCamPos) _dmCamPos = new THREE.Vector3(tx, ty, tz);
     _dmCamPos.x += (tx - _dmCamPos.x) * 0.20;
     _dmCamPos.y += (ty - _dmCamPos.y) * 0.20;
     _dmCamPos.z += (tz - _dmCamPos.z) * 0.20;
     _camera.position.copy(_dmCamPos);
 
-    const lx = dmCar.x + cos * 25;
+    // High-speed vibration + off-track rumble + gear-shift jolt
+    const { dist: trackDist } = closestOnCurve(dmCar.x, dmCar.y);
+    const rumble = (trackDist > TRACK_HALF_W + 18) ? 0.35 : 0;
+    if (dmCar.gear !== _dmLastGear) { _dmShakeImpulse = 0.30; _dmLastGear = dmCar.gear; }
+    _dmShakeImpulse *= 0.85;
+    const shake = sp * sp * 0.14 + rumble * sp + _dmShakeImpulse;
+    if (shake > 0.01) {
+      _camera.position.x += (Math.random() - 0.5) * shake;
+      _camera.position.y += (Math.random() - 0.5) * shake * 0.7;
+      _camera.position.z += (Math.random() - 0.5) * shake;
+    }
+
+    // Look ahead INTO the corner while steering (right = (-sin, cos) here)
+    const cornerLook = dmCar.steer * 9 * sp;
+    const lx = dmCar.x + cos * 25 - sin * cornerLook;
     const ly = 2.5;
-    const lz = dmCar.y + sin * 25;
+    const lz = dmCar.y + sin * 25 + cos * cornerLook;
     if (!_dmCamLook) _dmCamLook = new THREE.Vector3(lx, ly, lz);
     _dmCamLook.x += (lx - _dmCamLook.x) * 0.24;
     _dmCamLook.y += (ly - _dmCamLook.y) * 0.24;
     _dmCamLook.z += (lz - _dmCamLook.z) * 0.24;
     _camera.lookAt(_dmCamLook);
+
+    // Subtle camera roll with steering — banks the horizon like a TV chase cam
+    _camera.rotateZ(dmCar.steer * 0.05 * sp);
 
     if (_cockpitLight) _cockpitLight.intensity = 0;
   }
@@ -1623,6 +1749,15 @@ function updateCamera() {
     _carGroup.position.set(dmCar.x, 0.55, dmCar.y);
     _carGroup.rotation.y = -dmCar.angle - Math.PI / 2;
     _carGroup.visible = !_cockpitMode;   // hide car body in cockpit view
+  }
+
+  // ── Car body dynamics: roll in corners, pitch under braking/acceleration ──
+  if (_carBody) {
+    const sp = Math.min(1, Math.abs(dmCar.speed) / (C.maxSpeed || 1));
+    const targetRoll  = -dmCar.steer * 0.09 * (0.4 + sp * 0.6);            // lean into corner
+    const targetPitch = dmCar.throttle * 0.020 - dmCar.brake * 0.035;      // nose up / dive
+    _carBody.rotation.z += (targetRoll  - _carBody.rotation.z) * 0.18;
+    _carBody.rotation.x += (targetPitch - _carBody.rotation.x) * 0.18;
   }
 }
 
@@ -2468,6 +2603,177 @@ function _dmShowOvertake(text, isNegative) {
   el.style.animation = '';
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+//  REALISM FX — tyre smoke, dust, exhaust flame, speed lines
+// ═══════════════════════════════════════════════════════════════════════════
+
+function _makeSmokeTex() {
+  const cv = document.createElement('canvas');
+  cv.width = 64; cv.height = 64;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0,   'rgba(255,255,255,0.9)');
+  g.addColorStop(0.5, 'rgba(255,255,255,0.45)');
+  g.addColorStop(1,   'rgba(255,255,255,0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+}
+function _makeFlameTex() {
+  const cv = document.createElement('canvas');
+  cv.width = 32; cv.height = 48;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(16, 18, 1, 16, 20, 22);
+  g.addColorStop(0,   'rgba(255,255,220,1)');
+  g.addColorStop(0.3, 'rgba(255,160,40,0.9)');
+  g.addColorStop(0.7, 'rgba(220,60,20,0.5)');
+  g.addColorStop(1,   'rgba(120,20,60,0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, 32, 48);
+  return new THREE.CanvasTexture(cv);
+}
+
+function _dmInitFX() {
+  // ── Sprite pool for smoke / dust ──
+  _smokePool = [];
+  _smokeIdx = 0;
+  const smokeTex = _makeSmokeTex();
+  for (let i = 0; i < 36; i++) {
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: smokeTex, transparent: true, opacity: 0, depthWrite: false,
+    }));
+    spr.visible = false;
+    spr.userData = { life: 0, maxLife: 1, vx: 0, vy: 0, vz: 0, grow: 0 };
+    _scene.add(spr);
+    _smokePool.push(spr);
+  }
+
+  // ── Exhaust flame — rides on the car's tail (car nose = local -Z) ──
+  _exhaustFlame = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: _makeFlameTex(), transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  _exhaustFlame.scale.set(1.6, 2.2, 1);
+  _exhaustFlame.position.set(0, 1.3, 8.2);
+  _exhaustFlame.visible = false;
+  if (_carBody) _carBody.add(_exhaustFlame);
+
+  // ── 2D speed-line overlay canvas (stacked over the 3D canvas) ──
+  _fxCanvas = document.getElementById('dmFXCanvas');
+  if (!_fxCanvas) {
+    _fxCanvas = document.createElement('canvas');
+    _fxCanvas.id = 'dmFXCanvas';
+    _fxCanvas.width = VIEW_W; _fxCanvas.height = VIEW_H;
+    _fxCanvas.style.cssText =
+      'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4;';
+    const wrap = document.querySelector('.dm-canvas-wrap');
+    if (wrap) wrap.appendChild(_fxCanvas);
+  }
+  _fxCtx = _fxCanvas.getContext('2d');
+  _speedStreaks = [];
+}
+
+function _spawnSmoke(x, y, z, color, scale, life) {
+  const spr = _smokePool[_smokeIdx];
+  if (!spr) return;
+  _smokeIdx = (_smokeIdx + 1) % _smokePool.length;
+  spr.position.set(x, y, z);
+  spr.material.color.setHex(color);
+  spr.material.opacity = 0.55;
+  spr.scale.set(scale, scale, 1);
+  spr.userData = {
+    life, maxLife: life,
+    vx: (Math.random()-0.5) * 0.25,
+    vy: 0.06 + Math.random() * 0.08,
+    vz: (Math.random()-0.5) * 0.25,
+    grow: 0.10 + Math.random() * 0.08,
+  };
+  spr.visible = true;
+}
+
+function _dmUpdateFX(dt) {
+  if (!_scene) return;
+  const sp = Math.min(1, Math.abs(dmCar.speed) / (C.maxSpeed || 1));
+
+  // ── Emit smoke / dust based on car state ──
+  const rearX = dmCar.x - Math.cos(dmCar.angle) * 7.5;
+  const rearZ = dmCar.y - Math.sin(dmCar.angle) * 7.5;
+  const { dist } = closestOnCurve(dmCar.x, dmCar.y);
+  const offTrack = dist > TRACK_HALF_W + 18;
+
+  if (dmCar.spinTime > 0) {
+    // Spinning — heavy white tyre smoke
+    _spawnSmoke(rearX, 1.0, rearZ, 0xffffff, 3.2, 42);
+  } else if (offTrack && sp > 0.2) {
+    // Off track — brown dust kicked up
+    if (Math.random() < 0.7) _spawnSmoke(rearX, 0.8, rearZ, 0xc2a46b, 2.6, 34);
+  } else if (dmCar.brake > 0.75 && sp > 0.45) {
+    // Hard braking — lockup smoke at the rear tyres
+    if (Math.random() < 0.5) _spawnSmoke(rearX, 0.7, rearZ, 0xe8e8ee, 1.8, 26);
+  } else if (dmCar.throttle > 0.9 && sp < 0.25 && _dmRaceState === 'racing') {
+    // Launch wheelspin
+    if (Math.random() < 0.6) _spawnSmoke(rearX, 0.7, rearZ, 0xdddde4, 2.0, 30);
+  }
+
+  // ── Advance smoke particles ──
+  for (const spr of _smokePool) {
+    if (!spr.visible) continue;
+    const u = spr.userData;
+    u.life -= dt;
+    if (u.life <= 0) { spr.visible = false; continue; }
+    spr.position.x += u.vx * dt;
+    spr.position.y += u.vy * dt;
+    spr.position.z += u.vz * dt;
+    const s = spr.scale.x + u.grow * dt;
+    spr.scale.set(s, s, 1);
+    spr.material.opacity = 0.55 * (u.life / u.maxLife);
+  }
+
+  // ── Exhaust flame flicker ──
+  if (_exhaustFlame) {
+    const show = (dmCar.throttle > 0.85 && Math.random() < 0.45) ||
+                 (dmCar.brake > 0.5 && sp > 0.5 && Math.random() < 0.30);  // overrun crackle
+    _exhaustFlame.visible = show && !_cockpitMode;
+    if (show) {
+      const f = 0.8 + Math.random() * 0.7;
+      _exhaustFlame.scale.set(1.2 * f, 1.8 * f, 1);
+    }
+  }
+
+  // ── Speed lines + vignette on the 2D overlay ──
+  if (_fxCtx) {
+    const ctx = _fxCtx, W = _fxCanvas.width, H = _fxCanvas.height;
+    ctx.clearRect(0, 0, W, H);
+    if (sp > 0.5 && !_cockpitMode) {
+      const intensity = (sp - 0.5) * 2;          // 0..1 over top half of speed range
+      // Maintain streak pool
+      while (_speedStreaks.length < 22) {
+        const a = Math.random() * Math.PI * 2;
+        _speedStreaks.push({ a, r: 0.30 + Math.random() * 0.35, spd: 0.010 + Math.random() * 0.022 });
+      }
+      const cx = W/2, cy = H/2, maxR = Math.hypot(cx, cy);
+      ctx.lineCap = 'round';
+      for (const s of _speedStreaks) {
+        s.r += s.spd * dt * (0.5 + intensity);
+        if (s.r > 1) { s.r = 0.30 + Math.random() * 0.2; s.a = Math.random() * Math.PI * 2; }
+        const r0 = s.r * maxR, r1 = r0 + (14 + 40 * intensity) * (s.r);
+        ctx.strokeStyle = `rgba(255,255,255,${(0.16 * intensity * s.r).toFixed(3)})`;
+        ctx.lineWidth = 1 + s.r * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(s.a) * r0, cy + Math.sin(s.a) * r0);
+        ctx.lineTo(cx + Math.cos(s.a) * r1, cy + Math.sin(s.a) * r1);
+        ctx.stroke();
+      }
+      // Speed vignette — darkens edges, focuses the eye down the road
+      const vg = ctx.createRadialGradient(cx, cy, maxR * 0.55, cx, cy, maxR);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, `rgba(0,0,0,${(0.28 * intensity).toFixed(3)})`);
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+}
+
 // ── Render loop ───────────────────────────────────────────────────────────────
 function dmRender() {
   if (!_renderer || !_scene || !_camera) return;
@@ -2530,6 +2836,7 @@ function dmGameLoop(ts) {
   try { _dmUpdateCountdown(); } catch (e) { console.error('[dm] countdown err:', e); }
   try { dmPhysicsUpdate(dt);   } catch (e) { console.error('[dm] physics  err:', e); }
   try { _updateAICars(dt);     } catch (e) { console.error('[dm] AI       err:', e); }
+  try { _dmUpdateFX(dt);       } catch (e) { console.error('[dm] fx       err:', e); }
   try { dmRender();            } catch (e) { console.error('[dm] render   err:', e); }
   dmFrame = requestAnimationFrame(dmGameLoop);
 }
@@ -2549,6 +2856,7 @@ function initDriverMode(canvasId, trackKey) {
   if (typeof setup !== 'undefined') calibrateFromSetup(setup);
   else _applySpeedMode();   // no setup yet — still apply practice/race scaling to defaults
   buildCarMesh();
+  _dmInitFX();
   resetCar();
 
   if (typeof startEngineSound === 'function') startEngineSound();
@@ -2603,6 +2911,11 @@ function stopDriverMode() {
   _steeringWheel = null;
   _dmCamPos = null; _dmCamLook = null;
   _dmRaceState = "idle";
+  // FX teardown
+  _carBody = null; _dmSun = null;
+  _smokePool = []; _exhaustFlame = null; _speedStreaks = [];
+  if (_fxCtx && _fxCanvas) _fxCtx.clearRect(0, 0, _fxCanvas.width, _fxCanvas.height);
+  _dmShakeImpulse = 0;
 }
 
 function refreshDriverModeSetup() {
