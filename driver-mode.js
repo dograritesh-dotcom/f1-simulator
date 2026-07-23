@@ -1,6 +1,6 @@
 'use strict';
 
-console.log('%c🏎️ driver-mode.js v126 — CONSOLE LOOK: 16:9 widescreen + LOW F1-24 chase cam + textured road w/ racing line + muted GT7 colour grade + sky sun glare + broadcast HUD (timing tower + LED rev cluster)', 'color:#fff;font-weight:800;font-size:14px;background:#cc0000;padding:3px 8px;border-radius:4px');
+console.log('%c🏎️ driver-mode.js v128 — 2-PLAYER ONLINE: opponent ghost car (cyan, nameplate) + synced start + live gap banner; console look retained', 'color:#fff;font-weight:800;font-size:14px;background:#cc0000;padding:3px 8px;border-radius:4px');
 
 /* ── Driver Mode 3D — Chase Camera (third-person) ────────────────────────────
    Three.js renders a cinematic behind-car view with a visible F1 car model.
@@ -242,6 +242,11 @@ let _speedStreaks = [];           // persistent streak particles for speed lines
 let _dmLastGear = 1;              // detect gear changes for camera jolt
 let _dmShakeImpulse = 0;          // decaying camera-shake impulse
 let _dmTowerNextMs = 0;           // throttle timing-tower DOM rebuilds
+
+// ── Multiplayer opponent (2-player online) ───────────────────────────────────
+let _mpCarGroup = null;           // opponent's tinted car mesh group
+let _mpLerp = null;               // smoothed opponent render state {x,y,a}
+let _mpStartAllowed = false;      // gate: only start countdown on synced signal
 let _cockpitLight = null;
 
 let _dmCamPos = null, _dmCamLook = null;   // smoothed chase-cam targets
@@ -251,7 +256,7 @@ let dmRunning = false, dmFrame = null, dmKeys = {};
 let dmTrackKey = 'monza';
 let dmCurve    = [];          // [{x, z}]  world coords
 let dmSectorT  = [0, 0];
-let _dmLastTime = null, dmLapData = null;
+let _dmLastTime = null, dmLapData = null, _dmLastDt = 1;
 
 // ── Car state ─────────────────────────────────────────────────────────────────
 const dmCar = {
@@ -2084,17 +2089,25 @@ function updateHUD() {
         i < lit ? (i < 8 ? 'on-g' : i < 12 ? 'on-r' : 'on-b') : '';
     }
   }
+  const mpOn = !!(window.MP && window.MP.connected);
   if ($('dmGearBig'))  $('dmGearBig').textContent = dmCar.gear;
   if ($('dmSpeedKmh')) $('dmSpeedKmh').innerHTML  = spd + '<small>KM/H</small>';
   if ($('dmPosBig')) {
-    $('dmPosBig').textContent = 'P' + _calcPlayerPosition();
-    $('dmPosBig').style.display = (_dmRaceMode === 'sprint') ? '' : 'none';
+    if (mpOn && window.MP.remote) {
+      const mine  = (dmCar.lapCount || 0) + trackProgress(dmCar.x, dmCar.y);
+      const their = (window.MP.remote.l || 0) + (window.MP.remote.p || 0);
+      $('dmPosBig').textContent = 'P' + (mine >= their ? 1 : 2);
+      $('dmPosBig').style.display = '';
+    } else {
+      $('dmPosBig').textContent = 'P' + _calcPlayerPosition();
+      $('dmPosBig').style.display = (_dmRaceMode === 'sprint' && !mpOn) ? '' : 'none';
+    }
   }
 
   // ── Broadcast timing tower (left edge, rebuilt every 400ms) ───────────────
   const tower = $('dmTower');
   if (tower) {
-    const sprint = (_dmRaceMode === 'sprint') && _aiCars.length > 0;
+    const sprint = !mpOn && (_dmRaceMode === 'sprint') && _aiCars.length > 0;
     tower.style.display = sprint ? '' : 'none';
     if (sprint && performance.now() > _dmTowerNextMs) {
       _dmTowerNextMs = performance.now() + 400;
@@ -2523,6 +2536,13 @@ function drawCockpitHUD() {
 
 // ── Race-start countdown (5 red lights, then GO!) ─────────────────────────
 function _dmStartCountdown() {
+  // In an online race, ignore the auto-countdown on track load — both cars
+  // must launch together off the host's synced "start" signal.
+  if (window.MP && window.MP.connected && !_mpStartAllowed) {
+    _dmRaceState = 'idle';
+    return;
+  }
+  _mpStartAllowed = false;
   _dmRaceState = 'countdown';
   _dmCountdownEndMs = performance.now() + 5000;   // 5 seconds: 4 light-on stages + 1 release
   const el = document.getElementById('dmCountdown');
@@ -2856,10 +2876,163 @@ function _dmUpdateFX(dt) {
   }
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+//  MULTIPLAYER — render the opponent car + sync hooks (see multiplayer.js)
+// ═══════════════════════════════════════════════════════════════════════════
+
+// Floating nameplate sprite that always faces the camera.
+function _mpMakeNameplate(name) {
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 64;
+  const c = cv.getContext('2d');
+  c.fillStyle = 'rgba(0,180,230,0.92)';
+  _roundRectPath(c, 4, 8, 248, 48, 12); c.fill();
+  c.fillStyle = '#00121a';
+  c.font = '900 30px "Titillium Web", Arial, sans-serif';
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText((name || 'RIVAL').toUpperCase().slice(0, 12), 128, 33);
+  const tex = new THREE.CanvasTexture(cv);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  spr.scale.set(15, 3.75, 1);
+  spr.position.set(0, 13, 0);
+  spr.renderOrder = 999;
+  return spr;
+}
+function _roundRectPath(c, x, y, w, h, r) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+// Build the opponent car (cloned RB19, tinted cyan) once the model is ready.
+function _mpEnsureOpponent() {
+  const MP = window.MP;
+  if (!MP || !MP.connected || !MP.remote) return;
+  if (_mpCarGroup || !_dmCarModel || !_scene) return;
+
+  const inst = _dmCarModel.clone(true);
+  inst.traverse(obj => {
+    if (obj.isMesh && obj.material) {
+      const m = obj.material.clone();
+      if (m.color) m.color = new THREE.Color(0x00d5ff);   // bright cyan rival
+      if (m.emissive) { m.emissive = new THREE.Color(0x004a5a); m.emissiveIntensity = 0.6; }
+      obj.material = m;
+    }
+  });
+  const group = new THREE.Group();
+  group.add(inst);
+  const shadow = _makeBlobShadow(18, 9, 0.5);
+  shadow.position.y = 0.60;
+  group.add(shadow);
+  group.add(_mpMakeNameplate(MP.opponentName));
+  _scene.add(group);
+  _mpCarGroup = group;
+  _mpLerp = { x: MP.remote.x, y: MP.remote.y, a: MP.remote.a };
+}
+
+// Smoothly move the opponent toward the latest received state each frame.
+function _mpUpdateOpponent(dt) {
+  const MP = window.MP;
+  if (!MP || !MP.connected) { if (_mpCarGroup) _mpRemoveOpponent(); return; }
+  if (!MP.remote) return;
+  _mpEnsureOpponent();
+  if (!_mpCarGroup || !_mpLerp) return;
+
+  const k = Math.min(1, 0.28 * dt);
+  _mpLerp.x += (MP.remote.x - _mpLerp.x) * k;
+  _mpLerp.y += (MP.remote.y - _mpLerp.y) * k;
+  // shortest-arc angle interpolation
+  let da = MP.remote.a - _mpLerp.a;
+  while (da >  Math.PI) da -= Math.PI * 2;
+  while (da < -Math.PI) da += Math.PI * 2;
+  _mpLerp.a += da * k;
+
+  _mpCarGroup.position.set(_mpLerp.x, 0, _mpLerp.y);
+  _mpCarGroup.rotation.y = -_mpLerp.a - Math.PI / 2;
+
+  _mpUpdateGapHUD();
+}
+
+function _mpRemoveOpponent() {
+  if (_mpCarGroup && _scene) _scene.remove(_mpCarGroup);
+  _mpCarGroup = null;
+  _mpLerp = null;
+  const gap = document.getElementById('dmMpGap');
+  if (gap) gap.style.display = 'none';
+}
+
+// Live gap banner: who's ahead in the 2-car race, and by how much.
+function _mpUpdateGapHUD() {
+  const MP = window.MP;
+  const el = document.getElementById('dmMpGap');
+  if (!el || !MP || !MP.connected || !MP.remote) { if (el) el.style.display = 'none'; return; }
+  const myTotal    = (dmCar.lapCount || 0) + trackProgress(dmCar.x, dmCar.y);
+  const theirTotal = (MP.remote.l || 0) + (MP.remote.p || 0);
+  const ahead = myTotal >= theirTotal;
+  const gapLaps = Math.abs(myTotal - theirTotal);
+  const gapSec  = Math.min(99, gapLaps * 90).toFixed(1);   // ~90 s nominal lap
+  el.style.display = 'flex';
+  el.className = 'dm-mp-gap ' + (ahead ? 'lead' : 'trail');
+  el.innerHTML = (gapLaps < 0.0008)
+    ? `<b>1st</b><span>SIDE&nbsp;BY&nbsp;SIDE</span><i>0.0s</i>`
+    : (ahead
+        ? `<b>1st</b><span>LEADING</span><i>+${gapSec}s</i>`
+        : `<b>2nd</b><span>CHASING ${MP.opponentName}</span><i>-${gapSec}s</i>`);
+}
+
+// ── Sync hooks (called from multiplayer.js) ──────────────────────────────────
+window.onMpConnect = function(role) {
+  // Hide AI opponents — this is a straight 1-v-1 between the two humans
+  for (const ai of _aiCars) { if (ai.group) ai.group.visible = false; }
+  _dmRaceState = 'idle';
+  _mpStartAllowed = false;
+  resetCar();
+  // Reveal the host's START button; joiner just waits
+  const sb = document.getElementById('dmMpStartBtn');
+  if (sb) sb.style.display = (role === 'host') ? '' : 'none';
+};
+
+window.onMpTrack = function(trackKey) {
+  // Joiner switches to whatever circuit the host is racing
+  if (!trackKey || trackKey === dmTrackKey) return;
+  const sel = document.getElementById('trackSelect');
+  if (sel) sel.value = trackKey;
+  // Re-init driver mode on the host's track (keeps the live MP connection)
+  if (typeof initDriverMode === 'function') initDriverMode('dmCanvas', trackKey);
+};
+
+window.onMpStart = function() {
+  _mpStartAllowed = true;
+  resetCar();
+  _dmStartCountdown();
+};
+
+window.onMpDisconnect = function() {
+  _mpRemoveOpponent();
+  for (const ai of _aiCars) { if (ai.group) ai.group.visible = (_dmRaceMode === 'sprint'); }
+  const sb = document.getElementById('dmMpStartBtn');
+  if (sb) sb.style.display = 'none';
+};
+
+// Host-only: launch the synced race for both players.
+function dmMpHostStart() {
+  if (!window.MP || !window.MP.connected || window.MP.role !== 'host') return;
+  if (typeof mpStartRaceSignal === 'function') mpStartRaceSignal();
+  _mpStartAllowed = true;
+  resetCar();
+  _dmStartCountdown();
+}
+window.dmMpHostStart = dmMpHostStart;
+
 // ── Render loop ───────────────────────────────────────────────────────────────
 function dmRender() {
   if (!_renderer || !_scene || !_camera) return;
   updateCamera();
+  _mpUpdateOpponent(_dmLastDt || 1);
   drawMiniMap();
   _renderer.render(_scene, _camera);
   drawCockpitHUD();
@@ -2914,11 +3087,23 @@ function dmGameLoop(ts) {
   if (!dmRunning) return;
   const dt = _dmLastTime ? Math.min((ts - _dmLastTime) / 16.67, 2) : 1;
   _dmLastTime = ts;
+  _dmLastDt = dt;
+  const mpOn = !!(window.MP && window.MP.connected);
   // Wrap each subsystem so any single bug never freezes the entire game loop.
   try { _dmUpdateCountdown(); } catch (e) { console.error('[dm] countdown err:', e); }
   try { dmPhysicsUpdate(dt);   } catch (e) { console.error('[dm] physics  err:', e); }
-  try { _updateAICars(dt);     } catch (e) { console.error('[dm] AI       err:', e); }
+  if (!mpOn) { try { _updateAICars(dt); } catch (e) { console.error('[dm] AI err:', e); } }
   try { _dmUpdateFX(dt);       } catch (e) { console.error('[dm] fx       err:', e); }
+  // Stream our car to the opponent (throttled inside mpSendState)
+  if (mpOn && typeof mpSendState === 'function') {
+    try {
+      mpSendState({
+        x: dmCar.x, y: dmCar.y, a: dmCar.angle, sp: dmCar.speed,
+        g: dmCar.gear, dr: dmCar.drs,
+        l: dmCar.lapCount || 0, p: trackProgress(dmCar.x, dmCar.y),
+      });
+    } catch (e) { console.error('[dm] mp send err:', e); }
+  }
   try { dmRender();            } catch (e) { console.error('[dm] render   err:', e); }
   dmFrame = requestAnimationFrame(dmGameLoop);
 }
@@ -2948,7 +3133,12 @@ function initDriverMode(canvasId, trackKey) {
   _hudCtx2D = _hudOverlay ? _hudOverlay.getContext('2d') : null;
   if (_hudOverlay) _hudOverlay.style.display = 'none';
 
+  const _typing = e => {
+    const t = e.target;
+    return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+  };
   const onDown = e => {
+    if (_typing(e)) return;   // don't drive the car while typing (e.g. room code)
     // Swallow browser defaults for game keys — fixes "Left arrow does nothing"
     // (when focus is on body, Left/Right can trigger horizontal scroll / nav)
     if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space',
@@ -2961,6 +3151,7 @@ function initDriverMode(canvasId, trackKey) {
     // (removed) KeyV camera cycle
   };
   const onUp = e => {
+    if (_typing(e)) return;
     if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
     dmKeys[e.code] = false;
   };
@@ -2998,6 +3189,9 @@ function stopDriverMode() {
   _smokePool = []; _exhaustFlame = null; _speedStreaks = [];
   if (_fxCtx && _fxCanvas) _fxCtx.clearRect(0, 0, _fxCanvas.width, _fxCanvas.height);
   _dmShakeImpulse = 0;
+  // Drop opponent mesh refs (scene is gone). MP connection itself survives a
+  // re-init so the opponent is rebuilt on the new track by _mpEnsureOpponent().
+  _mpCarGroup = null; _mpLerp = null;
 }
 
 function refreshDriverModeSetup() {

@@ -1,12 +1,8 @@
 [build]
   publish = "."        # root folder — index.html is already here
 
-[[headers]]
-  for = "/*"
-  [headers.values]
-    # Allow SharedArrayBuffer (needed for some Web Audio paths)
-    Cross-Origin-Opener-Policy = "same-origin"
-    Cross-Origin-Embedder-Policy = "require-corp"
+# NOTE: No COOP/COEP headers — they block WebRTC (peer-to-peer multiplayer)
+# and cross-origin CDN scripts (three.js, PeerJS).
 
 [[headers]]
   for = "/*.js"

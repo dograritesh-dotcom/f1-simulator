@@ -456,6 +456,8 @@ document.querySelectorAll('.content-tab').forEach(btn => {
     // Tear down driver mode when leaving
     if (_activeView === 'drivermode' && view !== 'drivermode') {
       if (typeof stopDriverMode === 'function') stopDriverMode();
+      // Leaving Driver Mode ends any online race (the MP UI lives here)
+      if (typeof mpLeave === 'function' && window.MP && window.MP.connected) mpLeave();
     }
     // Stop fireworks + audio when leaving credits
     if (_activeView === 'credits' && view !== 'credits') {

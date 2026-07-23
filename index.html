@@ -11,9 +11,10 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.145.0/examples/js/loaders/GLTFLoader.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.145.0/examples/js/objects/Sky.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="tracks-data.js?v=11"></script>
   <script src="simulation.js?v=11"></script>
-  <link rel="stylesheet" href="style.css?v=12" />
+  <link rel="stylesheet" href="style.css?v=13" />
 
 </head>
 <body>
@@ -855,6 +856,35 @@
             <!-- F1-broadcast timing tower (left edge) -->
             <div class="dm-tower" id="dmTower"></div>
 
+            <!-- 2-player live gap banner (top-centre, online races only) -->
+            <div class="dm-mp-gap" id="dmMpGap" style="display:none"></div>
+
+            <!-- 2-player online lobby overlay -->
+            <div class="dm-mp-panel" id="dmMpPanel" style="display:none">
+              <div class="dm-mp-card">
+                <button class="dm-mp-close" onclick="dmMpTogglePanel(false)" title="Close">✕</button>
+                <div class="dm-mp-title">🌐 2-PLAYER ONLINE</div>
+                <div class="dm-mp-sub">Race a friend on another device — same track, live.</div>
+
+                <div class="dm-mp-choice" id="dmMpChoice">
+                  <button class="dm-mp-host" onclick="dmMpDoHost()">🎮 HOST A RACE</button>
+                  <div class="dm-mp-or">— or —</div>
+                  <div class="dm-mp-joinrow">
+                    <input id="dmMpCodeInput" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false">
+                    <button class="dm-mp-join" onclick="dmMpDoJoin()">JOIN</button>
+                  </div>
+                  <div class="dm-mp-tip">Player 1 hosts and reads out the code. Player 2 types it in.</div>
+                </div>
+
+                <div class="dm-mp-state" id="dmMpState" style="display:none">
+                  <div class="dm-mp-status" id="dmMpStatusText">…</div>
+                  <div class="dm-mp-code" id="dmMpCodeShow"></div>
+                  <div class="dm-mp-hint" id="dmMpHint"></div>
+                  <button class="dm-mp-leave" onclick="dmMpLeave()">LEAVE</button>
+                </div>
+              </div>
+            </div>
+
             <!-- F1-broadcast rev cluster: LED strip + position + gear + speed -->
             <div class="dm-cluster">
               <div class="dm-leds" id="dmLeds"></div>
@@ -935,6 +965,8 @@
             <button id="btnCockpit"   class="dm-cockpit-btn" onclick="dmToggleCockpit()">🪟 COCKPIT</button>
             <button class="dm-mode-btn" id="dmModeBtn" onclick="dmToggleRaceMode()">🏁 SPRINT RACE</button>
             <button class="dm-restart-btn" onclick="dmRestartRace()">🔄 RESTART</button>
+            <button class="dm-mp-open-btn" onclick="dmMpTogglePanel(true)">🌐 2-PLAYER</button>
+            <button class="dm-mp-start-btn" id="dmMpStartBtn" style="display:none" onclick="dmMpHostStart()">🚦 START RACE</button>
             <span>↑ W — Throttle</span>
             <span>↓ S — Brake</span>
             <span>← → A D — Steer</span>
@@ -1511,7 +1543,85 @@
   <script src="audio.js?v=11"></script>
   <script src="app.js?v=11"></script>
   <script src="track-map.js?v=11"></script>
-  <script src="driver-mode.js?v=126"></script>
+  <script src="driver-mode.js?v=128"></script>
+  <script src="multiplayer.js?v=2"></script>
+  <script>
+  // ── 2-PLAYER online lobby UI (wires the panel to multiplayer.js) ──────────
+  (function(){
+    function $(id){ return document.getElementById(id); }
+
+    window.dmMpTogglePanel = function(show){
+      const p = $('dmMpPanel'); if (!p) return;
+      const willShow = (show === undefined) ? (p.style.display === 'none') : show;
+      p.style.display = willShow ? 'flex' : 'none';
+      if (willShow && !(window.MP && window.MP.connected)) window.dmMpResetPanel();
+    };
+    window.dmMpResetPanel = function(){
+      const c = $('dmMpChoice'), s = $('dmMpState'), inp = $('dmMpCodeInput');
+      if (c) c.style.display = '';
+      if (s) s.style.display = 'none';
+      if (inp) inp.value = '';
+    };
+    window.dmMpDoHost = function(){ if (typeof mpHost === 'function') mpHost(); };
+    window.dmMpDoJoin = function(){
+      const inp = $('dmMpCodeInput');
+      if (typeof mpJoin === 'function') mpJoin(inp ? inp.value : '');
+    };
+    window.dmMpLeave = function(){
+      if (typeof mpLeave === 'function') mpLeave();
+      window.dmMpResetPanel();
+    };
+
+    // Code box: force uppercase A-Z0-9, Enter to join
+    document.addEventListener('input', function(e){
+      if (e.target && e.target.id === 'dmMpCodeInput')
+        e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,4);
+    });
+    document.addEventListener('keydown', function(e){
+      if (e.target && e.target.id === 'dmMpCodeInput' && e.key === 'Enter') window.dmMpDoJoin();
+    });
+
+    // Status updates streamed from multiplayer.js
+    window.onMpStatus = function(status, detail){
+      const choice = $('dmMpChoice'), state = $('dmMpState');
+      const txt = $('dmMpStatusText'), code = $('dmMpCodeShow'), hint = $('dmMpHint');
+      if (!choice || !state) return;
+      const showState = function(){ choice.style.display='none'; state.style.display=''; };
+      switch(status){
+        case 'hosting':
+        case 'waiting':
+          showState();
+          txt.textContent = '🎮 YOUR ROOM CODE';
+          code.textContent = detail || '····'; code.style.display = '';
+          hint.textContent = 'Read this code to Player 2. Waiting for them to join…';
+          break;
+        case 'connecting':
+          showState();
+          txt.textContent = '🔗 Connecting…';
+          code.textContent = detail || ''; code.style.display = '';
+          hint.textContent = 'Reaching Player 1…';
+          break;
+        case 'connected':
+          showState();
+          txt.textContent = '✅ CONNECTED!';
+          code.style.display = 'none';
+          hint.textContent = (window.MP && window.MP.role === 'host')
+            ? "Press 🚦 START RACE when you're both ready!"
+            : 'Get ready — waiting for Player 1 to start…';
+          setTimeout(function(){ if (window.MP && window.MP.connected) window.dmMpTogglePanel(false); }, 1600);
+          break;
+        case 'error':
+          showState();
+          txt.textContent = '⚠️ ' + (detail || 'Something went wrong');
+          code.style.display = 'none';
+          hint.innerHTML = '<button class="dm-mp-retry" onclick="dmMpResetPanel()">◀ Try again</button>';
+          break;
+        default:
+          window.dmMpResetPanel();
+      }
+    };
+  })();
+  </script>
   <script src="garage.js?v=11"></script>
   <script src="strategy.js?v=11"></script>
   <script src="garage3D.js?v=6"></script>
